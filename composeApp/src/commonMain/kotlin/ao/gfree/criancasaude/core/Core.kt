@@ -102,3 +102,5 @@ fun formatMillis(millis: Long): String {
   val ldt = kotlin.time.Instant.fromEpochMilliseconds(millis).toLocalDateTime(TimeZone.currentSystemDefault())
   return "${ldt.date} ${ldt.hour.pad2()}:${ldt.minute.pad2()}"
 }
+
+fun formatDecimal(value: Float, decimals: Int = 1): String = formatDecimal(value.toDouble(), decimals)

@@ -12,7 +12,7 @@ const BOB = "bob_456";
 before(async () => {
   env = await initializeTestEnvironment({
     projectId: "demo-crianca-saude",
-    firestore: { rules: fs.readFileSync(path.join(__dirname, "../../firestore.rules"), "utf8"), host: "127.0.0.1", port: 8085 },
+    firestore: { rules: fs.readFileSync(path.join(__dirname, "firestore.rules"), "utf8"), host: "127.0.0.1", port: 8085 },
   });
 });
 after(async () => { await env?.cleanup(); });

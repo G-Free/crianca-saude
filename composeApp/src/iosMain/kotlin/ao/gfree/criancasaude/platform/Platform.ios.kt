@@ -45,14 +45,6 @@ internal actual fun playSystemFeedback(kind: FeedbackKind) {
 actual fun decodeImage(bytes: ByteArray): ImageBitmap? =
   runCatching { org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()
 
-@OptIn(ExperimentalForeignApi::class)
-actual fun secureRandomBytes(size: Int): ByteArray {
-  val out = ByteArray(size)
-  if (size == 0) return out
-  val status = out.usePinned { SecRandomCopyBytes(kSecRandomDefault, size.toULong(), it.addressOf(0)) }
-  check(status == 0) { "SecRandomCopyBytes falhou" }
-  return out
-}
 
 @OptIn(ExperimentalForeignApi::class)
 fun ByteArray.toNSData(): NSData = memScoped {

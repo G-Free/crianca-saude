@@ -20,7 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import ao.gfree.criancasaude.BuildConfig
 import java.io.ByteArrayOutputStream
-import java.security.SecureRandom
 
 actual val isDebugBuild: Boolean = BuildConfig.DEBUG
 actual val platformName: String = "android"
@@ -49,8 +48,6 @@ internal actual fun playSystemFeedback(kind: FeedbackKind) {
 actual fun decodeImage(bytes: ByteArray): ImageBitmap? =
   runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
 
-private val secureRandom = SecureRandom()
-actual fun secureRandomBytes(size: Int): ByteArray = ByteArray(size).also { secureRandom.nextBytes(it) }
 
 /** Reduz a imagem para no máximo [maxSide] px e recomprime em JPEG (remove também metadados EXIF/GPS). */
 internal fun readAndDownscale(context: Context, uri: Uri, maxSide: Int = 1600): ByteArray? = runCatching {

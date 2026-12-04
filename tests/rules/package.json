@@ -2,6 +2,7 @@
   "name": "crianca-saude-rules-tests",
   "private": true,
   "scripts": {
+    "pretest": "node -e \"require('fs').copyFileSync('../../firestore.rules','firestore.rules')\"",
     "test": "firebase emulators:exec --only firestore --project demo-crianca-saude \"node --test\""
   },
   "devDependencies": {

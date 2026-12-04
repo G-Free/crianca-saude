@@ -111,7 +111,7 @@ jobs:
         working-directory: tests/rules
         run: |
           set -o pipefail
-          npx firebase emulators:exec --only firestore --project demo-crianca-saude "node --test" 2>&1 | tee ../../rules.log
+          npm test 2>&1 | tee ../../rules.log
       - name: Publicar falhas
         if: failure()
         env:

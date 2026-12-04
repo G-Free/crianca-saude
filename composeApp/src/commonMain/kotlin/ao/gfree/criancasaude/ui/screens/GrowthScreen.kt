@@ -864,7 +864,7 @@ fun GrowthScreen(
                 AudioChime.playPleasantChime()
                 showAddDialog = false
               }.onFailure { err ->
-                dialogError = err.localizedMessage ?: "Erro ao guardar medição."
+                dialogError = err.message ?: "Erro ao guardar medição."
               }
             }
           },
@@ -1006,7 +1006,7 @@ private fun GrowthTimeSeriesChart(
         val leftText = if (selectedMetric == "HEIGHT") {
           "${leftLabelVal.roundToInt()}cm"
         } else {
-          "${formatDecimal(leftLabelVal, 1)}kg"
+          "${formatDecimal(leftLabelVal.toDouble(), 1)}kg"
         }
         val measuredLeft = textMeasurer.measure(leftText, axisTextStyle)
         drawText(

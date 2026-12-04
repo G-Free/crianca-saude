@@ -1273,7 +1273,7 @@ fun MoreHubScreen(
                           isSyncingNow = false
                           syncNotice = res.fold(
                             onSuccess = { count -> "Sincronização concluída ($count alterações conciliadas)." },
-                            onFailure = { err -> err.localizedMessage ?: "Inicie sessão para sincronizar." }
+                            onFailure = { err -> err.message ?: "Inicie sessão para sincronizar." }
                           )
                         }
                       },
@@ -1369,8 +1369,6 @@ fun MoreHubScreen(
                 }
               }
             }
-
-            }
           }
         }
 
@@ -1430,9 +1428,8 @@ fun MoreHubScreen(
                       }
                       Switch(
                         checked = consent.granted,
-                        enabled = consent.id != "consent_audit_trail",
                         onCheckedChange = { granted -> onToggleConsent(consent.id, granted) },
-                        enabled = activeRole.canManageConsentsAndSettings,
+                        enabled = activeRole.canManageConsentsAndSettings && consent.id != "consent_audit_trail",
                         modifier = Modifier.testTag("consent_switch_${consent.id}")
                       )
                     }

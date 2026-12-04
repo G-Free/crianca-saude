@@ -623,7 +623,7 @@ fun UserProfileScreen(
                     allergies = ""
                     formFeedback = true to "${saved.fullName} registado e ativado na caderneta!"
                   }.onFailure { err ->
-                    formFeedback = false to (err.localizedMessage ?: "Não foi possível guardar.")
+                    formFeedback = false to (err.message ?: "Não foi possível guardar.")
                   }
                 }
               },

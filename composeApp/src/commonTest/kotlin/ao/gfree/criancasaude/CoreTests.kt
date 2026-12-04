@@ -208,6 +208,6 @@ class AuthTests {
     assertTrue(base.canSync)
     assertEquals("+244923456789", base.label)
     assertFalse(base.copy(providers = listOf("password")).canSync)
-    assertTrue(base.copy(providers = listOf("microsoft.com")).canSync)
+    assertTrue(base.copy(providers = listOf("azure")).canSync)
   }
 }

@@ -1,12 +1,11 @@
 import SwiftUI
-import FirebaseCore
 import ComposeApp
 
 struct ComposeView: UIViewControllerRepresentable {
   let bridge: NativeBridge
 
   func makeUIViewController(context: Context) -> UIViewController {
-    MainViewControllerKt.MainViewController(bridge: bridge, firebaseConfigured: FirebaseApp.app() != nil)
+    MainViewControllerKt.MainViewController(bridge: bridge)
   }
 
   func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}

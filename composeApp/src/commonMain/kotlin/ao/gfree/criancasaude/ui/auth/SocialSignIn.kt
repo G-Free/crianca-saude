@@ -62,7 +62,7 @@ private fun ProviderButton(
 
 /**
  * Botões "Continuar com …". Servem tanto para entrar como para criar conta:
- * se ainda não existir conta, o Firebase cria-a automaticamente.
+ * se ainda não existir conta, a conta é criada automaticamente.
  */
 @Composable
 fun SocialSignInButtons(

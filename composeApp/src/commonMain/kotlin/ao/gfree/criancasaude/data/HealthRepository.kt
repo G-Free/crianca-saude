@@ -40,7 +40,7 @@ import kotlinx.serialization.builtins.serializer
 
 /**
  * Fonte única de verdade para a UI. Todos os dados vivem na base local cifrada e são
- * sincronizados com o Firestore quando há sessão iniciada (ver [SyncEngine]).
+ * sincronizados com a base de dados (Supabase/Postgres) da conta do utilizador (ver [SyncEngine]).
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class HealthRepository(
@@ -55,6 +55,7 @@ class HealthRepository(
   private val _user = MutableStateFlow<AppUser?>(null)
   val user: StateFlow<AppUser?> = _user.asStateFlow()
   private var pushJob: Job? = null
+  private var loopJob: Job? = null
 
   // ---------- Fluxos base ----------
   private fun <T> kindFlow(kind: RecordKind, serializer: KSerializer<T>): StateFlow<List<T>> =
@@ -128,13 +129,11 @@ class HealthRepository(
     DEFAULT_CONSENTS.map { d -> stored.firstOrNull { it.id == d.id }?.copy(title = d.title, description = d.description) ?: d }
   }.stateIn(scope, SharingStarted.Eagerly, DEFAULT_CONSENTS)
 
-  val shares: StateFlow<List<AccessShare>> = owner.flatMapLatest { o ->
-    if (o == LOCAL_OWNER) flowOf(emptyList()) else cloud.observeShares(o)
-  }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+  private val _shares = MutableStateFlow<List<AccessShare>>(emptyList())
+  val shares: StateFlow<List<AccessShare>> = _shares.asStateFlow()
 
-  val auditLogs: StateFlow<List<AuditLogEntry>> = owner.flatMapLatest { o ->
-    if (o == LOCAL_OWNER) flowOf(emptyList()) else cloud.observeAudit(o)
-  }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+  private val _auditLogs = MutableStateFlow<List<AuditLogEntry>>(emptyList())
+  val auditLogs: StateFlow<List<AuditLogEntry>> = _auditLogs.asStateFlow()
 
   val pendingOfflineOpsCount: StateFlow<Int> = owner.flatMapLatest { store.pendingCount(it) }
     .stateIn(scope, SharingStarted.Eagerly, 0)
@@ -164,56 +163,70 @@ class HealthRepository(
   private val currentOwner: String get() = owner.value
 
   // ---------- Sessão ----------
-  /** Chamado quando o estado de autenticação muda. */
+  /** Chamado quando o estado de autenticação muda. A app só funciona com sessão iniciada. */
   suspend fun onAuthChanged(newUser: AppUser?) {
     _user.value = newUser
+    loopJob?.cancel()
     if (newUser == null) {
       owner.value = LOCAL_OWNER
+      _shares.value = emptyList()
+      _auditLogs.value = emptyList()
       sync.setLocalOnly()
       return
     }
     store.adoptLocalData(newUser.uid)
     owner.value = newUser.uid
-    if (newUser.canSync && isConsentGranted(CONSENT_CLOUD)) {
-      sync.startListening(newUser.uid)
-      requestSync()
-    } else if (!newUser.canSync) {
-      sync.setBlocked("Confirme o seu e-mail para ativar a sincronização na nuvem.")
-    } else {
-      sync.setBlocked("Sincronização na nuvem desativada nos consentimentos.")
+    // Sincronização contínua enquanto houver sessão: logo ao entrar e depois a cada minuto.
+    loopJob = scope.launch {
+      while (true) {
+        runSync(newUser.uid)
+        delay(SYNC_INTERVAL_MS)
+      }
     }
   }
 
-  /** Termina a sessão apagando todos os dados deste dispositivo (dados na nuvem mantêm-se). */
+  private suspend fun runSync(uid: String): Result<Int> {
+    val result = sync.syncNow(uid)
+    if (result.isSuccess) refreshServerViews(uid)
+    return result
+  }
+
+  /** Atualiza as listas que vivem só no servidor (partilhas ativas e auditoria). */
+  suspend fun refreshServerViews(uid: String? = _user.value?.uid) {
+    if (uid == null) return
+    runCatching { cloud.listShares(uid) }.onSuccess { _shares.value = it }
+    runCatching { cloud.listAudit() }.onSuccess { _auditLogs.value = it }
+  }
+
+  /** Termina a sessão apagando todos os dados deste dispositivo (os dados na conta mantêm-se). */
   suspend fun wipeLocalData() {
-    sync.stopListening()
+    loopJob?.cancel()
+    pushJob?.cancel()
     store.wipeAll()
     vault.deleteAll()
     prefs.clear()
     _favoriteFacilityIds.value = emptySet()
     _readNotificationIds.value = emptySet()
     _selectedChildId.value = ""
+    _shares.value = emptyList()
+    _auditLogs.value = emptyList()
     owner.value = LOCAL_OWNER
     _user.value = null
   }
 
-  /** Envia alterações pendentes com um pequeno atraso para agrupar escritas seguidas. */
+  /** Envia alterações com um pequeno atraso para agrupar escritas seguidas. */
   fun requestSync(delayMs: Long = 1_500) {
     val u = _user.value ?: return
-    if (!u.canSync || !isConsentGranted(CONSENT_CLOUD)) return
     pushJob?.cancel()
     pushJob = scope.launch {
       delay(delayMs)
-      sync.pushPending(u.uid)
+      runSync(u.uid)
     }
   }
 
   suspend fun syncPendingOfflineChanges(): Result<Int> {
-    val u = _user.value ?: return Result.failure(IllegalStateException("Inicie sessão para sincronizar com a nuvem."))
-    if (!u.canSync) return Result.failure(IllegalStateException("Confirme o seu e-mail para ativar a sincronização."))
-    if (!isConsentGranted(CONSENT_CLOUD)) return Result.failure(IllegalStateException("Ative a sincronização na nuvem nos consentimentos."))
-    sync.startListening(u.uid)
-    return sync.pushPending(u.uid)
+    val u = _user.value ?: return Result.failure(IllegalStateException("Inicie sessão para sincronizar."))
+    return runSync(u.uid)
   }
 
   // ---------- Escrita genérica ----------
@@ -369,7 +382,7 @@ class HealthRepository(
   }
 
   suspend fun fetchGrowthHistoryFromFirestore(childId: String): Result<List<GrowthRecord>> {
-    _user.value?.let { if (it.canSync) sync.pushPending(it.uid) }
+    _user.value?.let { runSync(it.uid) }
     return Result.success(growthRecords.value[childId].orEmpty())
   }
 
@@ -481,14 +494,16 @@ class HealthRepository(
     // Garante que a criança já está na nuvem antes de partilhar.
     syncPendingOfflineChanges()
     return runCatching { cloud.createShare(childId, doctorTitle, mods, hours.coerceIn(1, 24 * 7)) }
+      .onSuccess { refreshServerViews() }
   }
 
-  suspend fun revokeShare(shareId: String): Result<Unit> = runCatching { cloud.revokeShare(shareId) }
+  suspend fun revokeShare(shareId: String): Result<Unit> =
+    runCatching { cloud.revokeShare(shareId) }.onSuccess { refreshServerViews() }
 
   // ---------- Consentimentos e notificações ----------
   fun toggleConsent(consentId: String, granted: Boolean) {
     val base = consents.value.firstOrNull { it.id == consentId } ?: return
-    if (consentId == CONSENT_AUDIT) return // obrigatório
+    if (consentId == CONSENT_AUDIT || consentId == CONSENT_CLOUD) return // obrigatórios
     val updated = base.copy(granted = granted, updatedAtLabel = DateUtils.nowLabel())
     save(RecordKind.CONSENT, consentId, "", ConsentSetting.serializer(), updated)
   }
@@ -675,13 +690,14 @@ class HealthRepository(
 
   companion object {
     const val CONSENT_CLOUD = "consent_cloud_sync"
+    private const val SYNC_INTERVAL_MS = 60_000L
     const val CONSENT_SHARE = "consent_clinical_share"
     const val CONSENT_ALERTS = "consent_vaccine_alerts"
     const val CONSENT_AUDIT = "consent_audit_trail"
     const val CONSENT_AI = "consent_ai_assistant"
 
     val DEFAULT_CONSENTS = listOf(
-      ConsentSetting(CONSENT_CLOUD, "Sincronização segura na nuvem", "Guarda uma cópia cifrada em trânsito dos registos na sua conta, para recuperar os dados noutro dispositivo.", true, "Predefinição"),
+      ConsentSetting(CONSENT_CLOUD, "Sincronização segura na nuvem", "Os registos ficam guardados na sua conta (ligação cifrada, acesso isolado por utilizador) e cifrados neste dispositivo. Necessário para usar a app e recuperar os dados noutro telemóvel.", true, "Obrigatório"),
       ConsentSetting(CONSENT_SHARE, "Partilha temporária com profissionais de saúde", "Permite gerar códigos temporários (com validade e módulos escolhidos por si) para pediatras e enfermeiros verificados.", false, "Desativado"),
       ConsentSetting(CONSENT_ALERTS, "Lembretes de vacinação e consultas (PAV)", "Mostra alertas sobre doses previstas, em atraso e datas de retorno médico.", true, "Predefinição"),
       ConsentSetting(CONSENT_AI, "Assistente IA (Gemini)", "Envia um resumo pseudonimizado (sem nome, contactos nem data de nascimento) para o modelo de IA gerar respostas. Pode revogar a qualquer momento.", false, "Desativado"),

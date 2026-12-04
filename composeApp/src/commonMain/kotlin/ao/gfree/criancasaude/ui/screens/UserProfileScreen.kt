@@ -218,7 +218,7 @@ fun UserProfileScreen(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                      text = if (firebaseUser.canSync) "Sincronização na nuvem ativa" else "E-mail por confirmar",
+                      text = if (firebaseUser.canSync) "Conta ligada à base de dados" else "E-mail por confirmar",
                       style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = FontFamily.Monospace,
                         color = SuccessGreen
@@ -233,7 +233,7 @@ fun UserProfileScreen(
                   Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Confirme o seu e-mail", fontWeight = FontWeight.Bold, color = Amber700)
                     Text(
-                      "Enviámos um link de confirmação. Até confirmar, os dados ficam apenas neste dispositivo.",
+                      "Enviámos um código de confirmação por e-mail. Até confirmar, os dados ficam apenas neste dispositivo.",
                       style = MaterialTheme.typography.bodySmall
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

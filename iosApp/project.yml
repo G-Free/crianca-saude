@@ -7,9 +7,6 @@ options:
   createIntermediateGroups: true
 
 packages:
-  Firebase:
-    url: https://github.com/firebase/firebase-ios-sdk
-    from: 11.0.0
   GoogleSignIn:
     url: https://github.com/google/GoogleSignIn-iOS
     from: 8.0.0
@@ -24,7 +21,6 @@ targets:
   iosApp:
     type: application
     platform: iOS
-    # GoogleService-Info.plist (não versionado) é incluído automaticamente se existir em iosApp/ ao gerar o projeto.
     sources:
       - path: iosApp
     info:
@@ -40,14 +36,15 @@ targets:
         NSLocationWhenInUseUsageDescription: "A localização aproximada é usada apenas para ordenar as unidades de saúde mais próximas."
         LSApplicationQueriesSchemes: [tel, sms, whatsapp]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        UIBackgroundModes: [remote-notification]
+        # ID de cliente iOS da Google Cloud (ver docs/CONFIGURACAO.md).
+        GIDClientID: $(GOOGLE_IOS_CLIENT_ID)
         CFBundleURLTypes:
           - CFBundleURLName: google-signin
-            # Substitua pelo REVERSED_CLIENT_ID do GoogleService-Info.plist (ver docs/CONFIGURACAO.md).
+            # ID de cliente iOS invertido (com.googleusercontent.apps.XXXX).
             CFBundleURLSchemes: [$(GOOGLE_REVERSED_CLIENT_ID)]
-          - CFBundleURLName: firebase-auth
-            # Necessário para o reCAPTCHA do SMS e o fluxo Microsoft: "Encoded App ID" da app iOS na consola Firebase.
-            CFBundleURLSchemes: [$(FIREBASE_ENCODED_APP_ID)]
+          - CFBundleURLName: supabase-auth
+            # Regresso do início de sessão Microsoft/Apple pelo navegador.
+            CFBundleURLSchemes: [ao.gfree.criancasaude]
     entitlements:
       path: iosApp/iosApp.entitlements
       properties:
@@ -56,8 +53,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ao.gfree.criancasaude
         PRODUCT_NAME: CriancaSaude
+        GOOGLE_IOS_CLIENT_ID: CONFIGURAR.apps.googleusercontent.com
         GOOGLE_REVERSED_CLIENT_ID: com.googleusercontent.apps.CONFIGURAR
-        FIREBASE_ENCODED_APP_ID: app-1-CONFIGURAR-ios-CONFIGURAR
         FRAMEWORK_SEARCH_PATHS: ["$(inherited)", "$(SRCROOT)/../composeApp/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"]
         OTHER_LDFLAGS: ["$(inherited)", "-framework", "ComposeApp"]
         ENABLE_USER_SCRIPT_SANDBOXING: NO
@@ -69,15 +66,5 @@ targets:
           cd "$SRCROOT/.."
           ./gradlew :composeApp:embedAndSignAppleFrameworkForXcode
     dependencies:
-      - package: Firebase
-        product: FirebaseCore
-      - package: Firebase
-        product: FirebaseAuth
-      - package: Firebase
-        product: FirebaseFirestore
-      - package: Firebase
-        product: FirebaseFunctions
-      - package: Firebase
-        product: FirebaseAppCheck
       - package: GoogleSignIn
         product: GoogleSignIn

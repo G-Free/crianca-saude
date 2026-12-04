@@ -2,78 +2,64 @@ package ao.gfree.criancasaude.data.remote
 
 import ao.gfree.criancasaude.data.local.RecordKind
 import ao.gfree.criancasaude.data.local.RecordStore
+import ao.gfree.criancasaude.data.local.StoreJson
 import ao.gfree.criancasaude.domain.*
 import ao.gfree.criancasaude.platform.AppLog
-import dev.gitlive.firebase.firestore.DocumentSnapshot
-import dev.gitlive.firebase.firestore.FirebaseFirestore
-import dev.gitlive.firebase.firestore.ServerTimestampBehavior
-import dev.gitlive.firebase.firestore.Timestamp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
+import ao.gfree.criancasaude.security.SecureSettings
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlin.time.Instant
 
-/** Liga um tipo de registo local ao respetivo documento Firestore. */
-class SyncAdapter<D>(
-  val kind: RecordKind,
-  val serializer: KSerializer<D>,
-  val idOf: (D) -> String,
-  val childIdOf: (D) -> String,
-  val write: suspend (FirebaseFirestore, path: String, value: D, uid: String) -> Unit,
-  /** Devolve o registo e o carimbo de atualização do servidor (ms). */
-  val read: (DocumentSnapshot) -> Pair<D, Long>?,
+/** Linha enviada para a tabela public.records (o conteúdo clínico vai em [data]). */
+@Serializable
+data class RecordRow(
+  val owner: String,
+  val kind: String,
+  val id: String,
+  @SerialName("child_id") val childId: String = "",
+  val data: JsonObject = JsonObject(emptyMap()),
+  val deleted: Boolean = false,
 )
 
-private fun timestampMillis(ts: Any?): Long = when (ts) {
-  is Timestamp -> ts.seconds * 1000 + ts.nanoseconds / 1_000_000
-  else -> 0L
-}
-
-private inline fun <reified D, reified R : Any> adapter(
-  kind: RecordKind,
-  serializer: KSerializer<D>,
-  noinline idOf: (D) -> String,
-  noinline childIdOf: (D) -> String,
-  crossinline toDto: (D, String) -> R,
-  crossinline toDomain: (R, Long) -> D,
-  crossinline updatedAtOf: (R) -> Any?,
-): SyncAdapter<D> = SyncAdapter(
-  kind = kind,
-  serializer = serializer,
-  idOf = idOf,
-  childIdOf = childIdOf,
-  write = { fs, path, value, uid -> fs.document(path).set(toDto(value, uid)) },
-  read = { snap ->
-    runCatching {
-      val dto = snap.data<R>(ServerTimestampBehavior.ESTIMATE)
-      val millis = timestampMillis(updatedAtOf(dto))
-      toDomain(dto, millis) to millis
-    }.onFailure { AppLog.w("Sync", "Documento remoto ignorado (${kind.name})", it) }.getOrNull()
-  },
+/** Linha recebida da tabela public.records. */
+@Serializable
+data class RemoteRecordRow(
+  val kind: String,
+  val id: String,
+  @SerialName("child_id") val childId: String = "",
+  val data: JsonObject = JsonObject(emptyMap()),
+  val deleted: Boolean = false,
+  @SerialName("updated_at") val updatedAt: String,
 )
 
-/** Todos os tipos sincronizados com o Firestore. */
-val SyncAdapters: List<SyncAdapter<*>> = listOf(
-  adapter(RecordKind.CHILD, Child.serializer(), { it.id }, { it.id }, { d, u -> d.toDto(u) }, { r, t -> r.toDomain(t) }, { it.updatedAt }),
-  adapter(RecordKind.VACCINE, VaccineRecord.serializer(), { it.id }, { it.childId }, { d, u -> d.toDto(u) }, { r, t -> r.toDomain(t) }, { it.updatedAt }),
-  adapter(RecordKind.GROWTH, GrowthRecord.serializer(), { it.id }, { it.childId }, { d, u -> d.toDto(u) }, { r, t -> r.toDomain(t) }, { it.updatedAt }),
-  adapter(RecordKind.MEDICATION, Medication.serializer(), { it.id }, { it.childId }, { d, u -> d.toDto(u) }, { r, t -> r.toDomain(t) }, { it.updatedAt }),
-  adapter(RecordKind.CONSULTATION, Consultation.serializer(), { it.id }, { it.childId }, { d, u -> d.toDto(u) }, { r, t -> r.toDomain(t) }, { it.updatedAt }),
-  adapter(RecordKind.EXAM, ClinicalExam.serializer(), { it.id }, { it.childId }, { d, u -> d.toDto(u) }, { r, t -> r.toDomain(t) }, { it.updatedAt }),
-  adapter(RecordKind.DIARY, ClinicalDiaryEntry.serializer(), { it.id }, { it.childId }, { d, u -> d.toDto(u) }, { r, t -> r.toDomain(t) }, { it.updatedAt }),
-  adapter(RecordKind.GOAL, HealthGoal.serializer(), { it.id }, { it.childId }, { d, u -> d.toDto(u) }, { r, t -> r.toDomain(t) }, { it.updatedAt }),
-  adapter(RecordKind.DOCTOR, DoctorContact.serializer(), { it.id }, { "" }, { d, u -> d.toDto(u) }, { r, t -> r.toDomain(t) }, { it.updatedAt }),
-  adapter(RecordKind.MILESTONE, DevelopmentalMilestone.serializer(), { it.id }, { it.childId }, { d, u -> d.toDto(u) }, { r, t -> r.toDomain(t) }, { it.updatedAt }),
-  adapter(RecordKind.ROUTINE, BabyRoutineEntry.serializer(), { it.id }, { it.childId }, { d, u -> d.toDto(u) }, { r, t -> r.toDomain(t) }, { it.updatedAt }),
-  adapter(RecordKind.HISTORY, ClinicalHistoryEvent.serializer(), { it.id }, { it.childId }, { d, u -> d.toDto(u) }, { r, t -> r.toDomain(t) }, { it.updatedAt }),
-  adapter(RecordKind.CONSENT, ConsentSetting.serializer(), { it.id }, { "" }, { d, u -> d.toDto(u) }, { r, t -> r.toDomain(t) }, { it.updatedAt }),
-)
+/** Serializador de domínio de cada tipo sincronizado. */
+@Suppress("UNCHECKED_CAST")
+internal val SyncSerializers: Map<RecordKind, KSerializer<Any?>> = mapOf<RecordKind, KSerializer<*>>(
+  RecordKind.CHILD to Child.serializer(),
+  RecordKind.VACCINE to VaccineRecord.serializer(),
+  RecordKind.GROWTH to GrowthRecord.serializer(),
+  RecordKind.MEDICATION to Medication.serializer(),
+  RecordKind.CONSULTATION to Consultation.serializer(),
+  RecordKind.EXAM to ClinicalExam.serializer(),
+  RecordKind.DIARY to ClinicalDiaryEntry.serializer(),
+  RecordKind.GOAL to HealthGoal.serializer(),
+  RecordKind.DOCTOR to DoctorContact.serializer(),
+  RecordKind.MILESTONE to DevelopmentalMilestone.serializer(),
+  RecordKind.ROUTINE to BabyRoutineEntry.serializer(),
+  RecordKind.HISTORY to ClinicalHistoryEvent.serializer(),
+  RecordKind.CONSENT to ConsentSetting.serializer(),
+).mapValues { it.value as KSerializer<Any?> }
 
 sealed interface SyncStatus {
   data object Idle : SyncStatus
@@ -85,132 +71,152 @@ sealed interface SyncStatus {
 }
 
 /**
- * Sincronização bidirecional:
- * - envio: processa a outbox (última versão de cada registo ganha), com reintentos;
- * - receção: ouve as coleções do utilizador e aplica alterações remotas mais recentes,
- *   sem sobrepor alterações locais ainda por enviar;
- * - remoções remotas são refletidas localmente.
+ * Sincronização com a base Postgres (Supabase):
+ * - envio: a outbox local é enviada em lotes (upsert); remoções são "lápides" (deleted = true);
+ * - receção: pede só as linhas alteradas desde o último carimbo do servidor (cursor),
+ *   sem sobrepor alterações locais ainda por enviar.
+ * O servidor valida cada registo (lista branca de campos, criança existente) e isola cada conta (RLS).
  */
 class SyncEngine(
   private val store: RecordStore,
-  private val firestore: () -> FirebaseFirestore,
-  private val scope: CoroutineScope,
+  private val client: SupabaseClient,
+  private val prefs: SecureSettings,
   private val clock: () -> Long,
 ) {
   private val _status = MutableStateFlow<SyncStatus>(SyncStatus.Idle)
   val status: StateFlow<SyncStatus> = _status.asStateFlow()
-
-  private val pushMutex = Mutex()
-  private val listeners = mutableListOf<Job>()
-  private var listeningUid: String? = null
-  private val adapters = SyncAdapters.associateBy { it.kind }
+  private val mutex = Mutex()
 
   companion object {
     const val MAX_ATTEMPTS = 5
+    private const val BATCH = 200
+    private const val PAGE = 500L
+    private const val EPOCH = "1970-01-01T00:00:00Z"
   }
 
-  fun setLocalOnly() { stopListening(); _status.value = SyncStatus.LocalOnly }
-  fun setBlocked(reason: String) { stopListening(); _status.value = SyncStatus.Blocked(reason) }
+  fun setLocalOnly() { _status.value = SyncStatus.LocalOnly }
+  fun setBlocked(reason: String) { _status.value = SyncStatus.Blocked(reason) }
 
-  fun startListening(uid: String) {
-    if (listeningUid == uid) return
-    stopListening()
-    listeningUid = uid
-    SyncAdapters.forEach { adapter ->
-      val col = adapter.kind.collection ?: return@forEach
-      listeners += scope.launch {
-        firestore().collection("users/$uid/$col").snapshots
-          .catch { e ->
-            AppLog.w("Sync", "Listener ${adapter.kind.name} falhou", e)
-            _status.value = SyncStatus.Error("Não foi possível receber dados da nuvem.")
-          }
-          .collect { snapshot ->
-            // Um snapshot vindo da cache (ex.: sem rede) pode estar vazio: nunca o usar para apagar dados locais.
-            reconcile(uid, adapter, snapshot.documents, allowDeletes = !snapshot.metadata.isFromCache)
-          }
-      }
-    }
-  }
+  private fun cursorKey(uid: String) = "sync.cursor.$uid"
 
-  fun stopListening() {
-    listeners.forEach { it.cancel() }
-    listeners.clear()
-    listeningUid = null
-  }
-
-  private suspend fun <D> reconcile(uid: String, adapter: SyncAdapter<D>, docs: List<DocumentSnapshot>, allowDeletes: Boolean) {
-    val remoteIds = HashSet<String>()
-    for (doc in docs) {
-      val (value, remoteUpdated) = adapter.read(doc) ?: continue
-      val id = adapter.idOf(value)
-      remoteIds += id
-      if (store.hasPending(uid, adapter.kind, id)) continue
-      val local = store.entity(uid, adapter.kind, id)
-      if (local == null || remoteUpdated > local.updatedAt || !local.remoteKnown) {
-        store.put(
-          ownerId = uid, kind = adapter.kind, id = id, childId = adapter.childIdOf(value),
-          serializer = adapter.serializer, value = value, sync = false,
-          updatedAt = maxOf(remoteUpdated, local?.updatedAt ?: 0L), remoteKnown = true,
-        )
-      }
-    }
-    // Registos que existiam na nuvem e foram apagados noutro dispositivo.
-    if (!allowDeletes) return
-    store.entities(uid, adapter.kind)
-      .filter { it.remoteKnown && it.id !in remoteIds && !store.hasPending(uid, adapter.kind, it.id) }
-      .forEach { store.rawDelete(uid, adapter.kind, it.id) }
-  }
-
-  /** Envia a outbox. Devolve o número de registos sincronizados. */
-  suspend fun pushPending(uid: String): Result<Int> = pushMutex.withLock {
-    val ops = store.pendingOps(uid)
-    if (ops.isEmpty()) {
-      if (_status.value !is SyncStatus.Blocked) _status.value = SyncStatus.Synced(clock())
-      return Result.success(0)
-    }
+  /** Envia o que está pendente e depois recebe as alterações do servidor. */
+  suspend fun syncNow(uid: String): Result<Int> = mutex.withLock {
     _status.value = SyncStatus.Syncing
-    var done = 0
-    var lastError: Throwable? = null
-    val groups = ops.groupBy { it.kind to it.recordId }
+    val pushed = runCatching { push(uid) }
+    val pulled = runCatching { pull(uid) }
+    val error = pushed.exceptionOrNull() ?: pulled.exceptionOrNull()
+    if (error != null) {
+      AppLog.w("Sync", "Sincronização incompleta", error)
+      _status.value = SyncStatus.Error("Sem ligação ao servidor. As alterações ficam guardadas e serão enviadas automaticamente.")
+      Result.failure(error)
+    } else {
+      _status.value = SyncStatus.Synced(clock())
+      Result.success(pushed.getOrDefault(0))
+    }
+  }
+
+  private suspend fun push(uid: String): Int {
+    val ops = store.pendingOps(uid)
+    if (ops.isEmpty()) return 0
+    // Crianças primeiro: os restantes registos exigem que a criança já exista no servidor.
+    val groups = ops.groupBy { it.kind to it.recordId }.entries
+      .sortedBy { (key, _) -> if (key.first == RecordKind.CHILD.name) 0 else 1 }
+    val rows = mutableListOf<Pair<RecordRow, List<Long>>>()
     for ((key, group) in groups) {
-      val (kindName, recordId) = key
-      val kind = runCatching { RecordKind.valueOf(kindName) }.getOrNull()
-      val last = group.last()
-      val col = kind?.collection
-      if (kind == null || col == null) { group.forEach { store.completeOp(it.seq) }; continue }
-      if (last.attempts >= MAX_ATTEMPTS) {
-        // Evita bloquear a fila para sempre; o registo continua guardado localmente.
-        group.forEach { store.completeOp(it.seq) }
+      val seqs = group.map { it.seq }
+      val kind = runCatching { RecordKind.valueOf(key.first) }.getOrNull()
+      val serializer = kind?.let { SyncSerializers[it] }
+      if (kind?.collection == null || serializer == null || group.last().attempts >= MAX_ATTEMPTS) {
+        seqs.forEach { store.completeOp(it) }
         continue
       }
-      val path = "users/$uid/$col/$recordId"
+      val row = if (group.last().op == "DELETE") {
+        RecordRow(owner = uid, kind = kind.name, id = key.second, deleted = true)
+      } else {
+        val entity = store.entity(uid, kind, key.second)
+        val value = entity?.let { store.decode(serializer, it.payload) }
+        if (entity == null || value == null) {
+          seqs.forEach { store.completeOp(it) }
+          continue
+        }
+        val json = StoreJson.encodeToJsonElement(serializer, value).jsonObject
+        RecordRow(owner = uid, kind = kind.name, id = key.second, childId = entity.childId, data = json)
+      }
+      rows += row to seqs
+    }
+    var sent = 0
+    for (chunk in rows.chunked(BATCH)) {
       try {
-        if (last.op == "DELETE") {
-          firestore().document(path).delete()
-        } else {
-          val entity = store.entity(uid, kind, recordId)
-          if (entity != null) writeEntity(uid, kind, path, entity.payload)
+        client.from("records").upsert(chunk.map { it.first }) { onConflict = "owner,kind,id" }
+        chunk.forEach { (row, seqs) -> markSent(uid, row, seqs) }
+        sent += chunk.size
+      } catch (e: Exception) {
+        if (isNetworkError(e)) throw e
+        // Um registo recusado não pode bloquear os outros: reenvia um a um para o isolar.
+        for ((row, seqs) in chunk) {
+          try {
+            client.from("records").upsert(listOf(row)) { onConflict = "owner,kind,id" }
+            markSent(uid, row, seqs)
+            sent++
+          } catch (single: Exception) {
+            if (isNetworkError(single)) throw single
+            AppLog.w("Sync", "Registo ${row.kind} recusado pelo servidor", single)
+            store.failOp(seqs.last(), single::class.simpleName ?: "erro")
+          }
         }
-        group.forEach { store.completeOp(it.seq) }
-        if (last.op != "DELETE") {
-          store.entity(uid, kind, recordId)?.let { store.rawUpsert(it.copy(remoteKnown = true)) }
-        }
-        done++
-      } catch (e: Throwable) {
-        lastError = e
-        AppLog.w("Sync", "Falha a enviar ${kind.name}", e)
-        store.failOp(last.seq, e::class.simpleName ?: "erro")
       }
     }
-    _status.value = if (lastError == null) SyncStatus.Synced(clock())
-    else SyncStatus.Error("Algumas alterações ficaram pendentes. Serão reenviadas automaticamente.")
-    if (lastError != null && done == 0) Result.failure(lastError) else Result.success(done)
+    return sent
   }
 
-  @Suppress("UNCHECKED_CAST")
-  private suspend fun writeEntity(uid: String, kind: RecordKind, path: String, payload: ByteArray) {
-    val adapter = adapters[kind] as? SyncAdapter<Any?> ?: return
-    val value = store.decode(adapter.serializer, payload) ?: return
-    adapter.write(firestore(), path, value, uid)
+  private suspend fun markSent(uid: String, row: RecordRow, seqs: List<Long>) {
+    seqs.forEach { store.completeOp(it) }
+    if (!row.deleted) {
+      store.entity(uid, RecordKind.valueOf(row.kind), row.id)?.let { store.rawUpsert(it.copy(remoteKnown = true)) }
+    }
+  }
+
+  private fun isNetworkError(e: Exception): Boolean {
+    val name = e::class.simpleName.orEmpty()
+    return name.contains("HttpRequest") || name.contains("Timeout") || name.contains("IOException") ||
+      name.contains("UnresolvedAddress") || name.contains("Connect")
+  }
+
+  private suspend fun pull(uid: String) {
+    var cursor = prefs.get(cursorKey(uid)) ?: EPOCH
+    while (true) {
+      val since = cursor
+      val rows = client.from("records").select {
+        filter {
+          eq("owner", uid)
+          gt("updated_at", since)
+        }
+        order("updated_at", Order.ASCENDING)
+        limit(PAGE)
+      }.decodeList<RemoteRecordRow>()
+      if (rows.isEmpty()) break
+      rows.forEach { apply(uid, it) }
+      cursor = rows.last().updatedAt
+      prefs.put(cursorKey(uid), cursor)
+      if (rows.size < PAGE) break
+    }
+  }
+
+  private suspend fun apply(uid: String, row: RemoteRecordRow) {
+    val kind = runCatching { RecordKind.valueOf(row.kind) }.getOrNull() ?: return
+    if (store.hasPending(uid, kind, row.id)) return
+    if (row.deleted) {
+      store.rawDelete(uid, kind, row.id)
+      return
+    }
+    val serializer = SyncSerializers[kind] ?: return
+    val value = runCatching { StoreJson.decodeFromJsonElement(serializer, row.data) }
+      .onFailure { AppLog.w("Sync", "Registo remoto ilegível (${kind.name})", it) }
+      .getOrNull() ?: return
+    val millis = runCatching { Instant.parse(row.updatedAt).toEpochMilliseconds() }.getOrDefault(clock())
+    store.put(
+      ownerId = uid, kind = kind, id = row.id, childId = row.childId, serializer = serializer, value = value,
+      sync = false, updatedAt = millis, remoteKnown = true,
+    )
   }
 }

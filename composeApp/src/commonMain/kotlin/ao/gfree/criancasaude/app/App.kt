@@ -67,7 +67,6 @@ fun App(container: AppContainer, platform: PlatformActions) {
     mutableStateOf(AppLanguage.entries.firstOrNull { it.code == settings.get("ui.language") } ?: AppLanguage.PT)
   }
   var hasSeenOnboarding by remember { mutableStateOf(settings.getBoolean("ui.onboardingSeen")) }
-  var localModeChosen by remember { mutableStateOf(settings.getBoolean("session.localMode")) }
   var isHighContrast by remember { mutableStateOf(settings.getBoolean("ui.highContrast")) }
   var isWhiteLayout by remember { mutableStateOf(settings.getBoolean("ui.whiteLayout", true)) }
 
@@ -78,7 +77,6 @@ fun App(container: AppContainer, platform: PlatformActions) {
   var showNotificationsScreen by rememberSaveable { mutableStateOf(false) }
   var showAssistantScreen by rememberSaveable { mutableStateOf(false) }
   var showProfessionalPortal by rememberSaveable { mutableStateOf(false) }
-  var forceShowAuthGate by rememberSaveable { mutableStateOf(false) }
   var isReadingMode by rememberSaveable { mutableStateOf(false) }
   var currentTab by rememberSaveable { mutableStateOf(MainNavTab.HOME) }
   var healthSubMode by rememberSaveable { mutableStateOf(0) }
@@ -133,10 +131,14 @@ fun App(container: AppContainer, platform: PlatformActions) {
       override val supportsApple: Boolean get() = true
       override suspend fun signInEmail(email: String, password: String) = container.auth.signInWithEmail(email, password)
       override suspend fun signUpEmail(email: String, password: String, displayName: String) = container.auth.signUpWithEmail(email, password, displayName)
+      override suspend fun verifyEmailCode(email: String, code: String) = container.auth.verifyEmailCode(email, code)
+      override suspend fun resendEmailCode(email: String) = container.auth.resendEmailCode(email)
       override suspend fun resetPassword(email: String) = container.auth.sendPasswordReset(email)
+      override suspend fun confirmPasswordReset(email: String, code: String, newPassword: String) =
+        container.auth.confirmPasswordReset(email, code, newPassword)
       override suspend fun signInGoogle() = container.auth.signInWithGoogle()
       override suspend fun signInApple() = container.auth.signInWithApple()
-      override suspend fun signInMicrosoft() = container.auth.signInWithOAuth("microsoft.com")
+      override suspend fun signInMicrosoft() = container.auth.signInWithOAuth("azure")
       override suspend fun sendPhoneCode(phoneNumber: String) = container.auth.sendPhoneCode(phoneNumber)
       override suspend fun confirmPhoneCode(verificationId: String, code: String) = container.auth.confirmPhoneCode(verificationId, code)
     }
@@ -148,7 +150,6 @@ fun App(container: AppContainer, platform: PlatformActions) {
   fun signOut() {
     scope.launch {
       container.signOutAndWipe()
-      localModeChosen = false
       hasSeenOnboarding = true
       settings.putBoolean("ui.onboardingSeen", true)
       showUserProfileScreen = false
@@ -201,17 +202,9 @@ fun App(container: AppContainer, platform: PlatformActions) {
         return@MyApplicationTheme
       }
 
-      // 2. Autenticação (ou escolha explícita de usar só neste dispositivo)
-      if ((user == null && !localModeChosen) || (forceShowAuthGate && user == null)) {
-        BackHandler(enabled = forceShowAuthGate) { forceShowAuthGate = false }
-        AuthGateScreen(
-          onContinueOffline = {
-            localModeChosen = true
-            settings.putBoolean("session.localMode", true)
-            forceShowAuthGate = false
-          },
-          onAuthSuccess = { forceShowAuthGate = false },
-        )
+      // 2. Autenticação obrigatória: sem conta não há acesso à app.
+      if (user == null) {
+        AuthGateScreen()
         return@MyApplicationTheme
       }
 
@@ -248,8 +241,10 @@ fun App(container: AppContainer, platform: PlatformActions) {
           onDeleteChild = { repository.deleteChild(it) },
           onSignOut = { signOut() },
           onAuthSuccess = {},
-          onOpenEmailAuth = { forceShowAuthGate = true },
-          onResendVerification = { container.auth.resendVerification() },
+          onOpenEmailAuth = {},
+          onResendVerification = {
+            user?.email?.let { container.auth.resendEmailCode(it) } ?: Result.success(Unit)
+          },
           onRefreshUser = { container.refreshUser() },
           onExportData = { exportData(container, platform) },
           onDeleteAccount = {

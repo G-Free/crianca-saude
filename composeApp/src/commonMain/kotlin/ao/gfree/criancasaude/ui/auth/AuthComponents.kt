@@ -41,87 +41,12 @@ interface AuthActions {
   suspend fun resetPassword(email: String): Result<Unit>
   suspend fun signInGoogle(): Result<Unit>
   suspend fun signInApple(): Result<Unit>
+  suspend fun signInMicrosoft(): Result<Unit>
+  suspend fun sendPhoneCode(phoneNumber: String): Result<ao.gfree.criancasaude.data.remote.PhoneCodeStep>
+  suspend fun confirmPhoneCode(verificationId: String, code: String): Result<Unit>
 }
 
 val LocalAuthActions = staticCompositionLocalOf<AuthActions> { error("AuthActions não fornecido") }
-
-@Composable
-fun AppleSignInButton(
-  modifier: Modifier = Modifier,
-  onAuthSuccess: () -> Unit,
-  onAuthError: (String) -> Unit
-) {
-  val actions = LocalAuthActions.current
-  if (!actions.supportsApple) return
-  val scope = rememberCoroutineScope()
-  var isLoading by remember { mutableStateOf(false) }
-  Button(
-    onClick = {
-      isLoading = true
-      scope.launch {
-        actions.signInApple()
-          .onSuccess { onAuthSuccess() }
-          .onFailure { onAuthError(it.message ?: "Não foi possível iniciar sessão com a Apple.") }
-        isLoading = false
-      }
-    },
-    enabled = !isLoading,
-    colors = ButtonDefaults.buttonColors(containerColor = Color.Black, contentColor = Color.White),
-    modifier = modifier.fillMaxWidth().height(50.dp).testTag("apple_signin_button"),
-    shape = RoundedCornerShape(12.dp)
-  ) {
-    Text("Continuar com a Apple", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
-  }
-}
-
-@Composable
-fun GoogleSignInButton(
-  modifier: Modifier = Modifier,
-  onAuthSuccess: () -> Unit,
-  onAuthError: (String) -> Unit
-) {
-  val actions = LocalAuthActions.current
-  val coroutineScope = rememberCoroutineScope()
-  var isLoading by remember { mutableStateOf(false) }
-
-  OutlinedButton(
-    onClick = {
-      isLoading = true
-      coroutineScope.launch {
-        actions.signInGoogle()
-          .onSuccess { onAuthSuccess() }
-          .onFailure { onAuthError(it.message ?: "Não foi possível iniciar sessão com a Google.") }
-        isLoading = false
-      }
-    },
-    enabled = !isLoading,
-    modifier = modifier
-      .fillMaxWidth()
-      .height(50.dp)
-      .testTag("google_signin_button"),
-    shape = RoundedCornerShape(12.dp)
-  ) {
-    if (isLoading) {
-      CircularProgressIndicator(
-        modifier = Modifier.size(20.dp),
-        color = MaterialTheme.colorScheme.primary,
-        strokeWidth = 2.dp
-      )
-    } else {
-      Icon(
-        imageVector = Icons.Default.AccountCircle,
-        contentDescription = "Ícone Google",
-        tint = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.size(22.dp)
-      )
-      Spacer(modifier = Modifier.width(10.dp))
-      Text(
-        text = "Entrar com Conta Google",
-        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
-      )
-    }
-  }
-}
 
 @Composable
 fun AuthGateScreen(
@@ -199,33 +124,6 @@ fun AuthGateScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant
           )
 
-          // Tabs: Iniciar Sessão vs Criar Conta
-          TabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-            contentColor = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.clip(RoundedCornerShape(12.dp))
-          ) {
-            Tab(
-              selected = selectedTab == 0,
-              onClick = {
-                selectedTab = 0
-                errorMessage = null
-                successMessage = null
-              },
-              text = { Text("Iniciar Sessão", fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal) }
-            )
-            Tab(
-              selected = selectedTab == 1,
-              onClick = {
-                selectedTab = 1
-                errorMessage = null
-                successMessage = null
-              },
-              text = { Text("Criar Conta", fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal) }
-            )
-          }
-
           // Error or Success Banner
           if (errorMessage != null) {
             Card(
@@ -253,6 +151,45 @@ fun AuthGateScreen(
                 modifier = Modifier.padding(10.dp)
               )
             }
+          }
+
+          Text(
+            "Entrar ou criar conta com",
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            modifier = Modifier.fillMaxWidth()
+          )
+          SocialSignInButtons(
+            onAuthSuccess = onAuthSuccess,
+            onAuthError = { errorMessage = it }
+          )
+
+          OrDivider("OU COM E-MAIL")
+
+          // Tabs: Iniciar Sessão vs Criar Conta
+          TabRow(
+            selectedTabIndex = selectedTab,
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            contentColor = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clip(RoundedCornerShape(12.dp))
+          ) {
+            Tab(
+              selected = selectedTab == 0,
+              onClick = {
+                selectedTab = 0
+                errorMessage = null
+                successMessage = null
+              },
+              text = { Text("Iniciar Sessão", fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal) }
+            )
+            Tab(
+              selected = selectedTab == 1,
+              onClick = {
+                selectedTab = 1
+                errorMessage = null
+                successMessage = null
+              },
+              text = { Text("Criar Conta", fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal) }
+            )
           }
 
           // Form fields based on tab
@@ -286,7 +223,7 @@ fun AuthGateScreen(
             value = password,
             onValueChange = { password = it },
             label = { Text("Palavra-passe") },
-            placeholder = { Text("Mínimo 6 caracteres") },
+            placeholder = { Text(if (selectedTab == 1) "Mínimo 10 caracteres, letras e números" else "A sua palavra-passe") },
             leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
             trailingIcon = {
               IconButton(onClick = { passwordVisible = !passwordVisible }) {
@@ -397,29 +334,7 @@ fun AuthGateScreen(
             }
           }
 
-          // Divider with "OU"
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-            Text(
-              text = " OU ",
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-          }
-
-          // Google Sign-In Alternative
-          GoogleSignInButton(
-            onAuthSuccess = onAuthSuccess,
-            onAuthError = { errorMessage = it }
-          )
-          AppleSignInButton(
-            onAuthSuccess = onAuthSuccess,
-            onAuthError = { errorMessage = it }
-          )
+          OrDivider("OU")
 
           // Offline Access Button
           TextButton(

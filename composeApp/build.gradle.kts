@@ -76,6 +76,7 @@ kotlin {
       implementation(libs.kotlinx.coroutines.android)
       implementation(project.dependencies.platform(libs.firebase.bom))
       implementation(libs.firebase.appcheck.playintegrity)
+      implementation(libs.firebase.auth)
     }
   }
 }

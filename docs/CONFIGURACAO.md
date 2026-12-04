@@ -11,8 +11,19 @@
    - `google-services.json` → `composeApp/google-services.json`
    - `GoogleService-Info.plist` → `iosApp/iosApp/GoogleService-Info.plist`
 3. Em `iosApp/project.yml`, substitua `GOOGLE_REVERSED_CLIENT_ID` pelo valor `REVERSED_CLIENT_ID` do plist.
-4. **Authentication:** ative E-mail/palavra-passe, Google e Apple. Em *Settings › User actions*, ative a
-   **proteção contra enumeração de e-mails**.
+4. **Authentication › Sign-in method** — ative os métodos que quer oferecer (os botões aparecem sempre; um
+   método não ativado mostra "Este método de entrada ainda não está ativo"):
+
+   | Método | O que configurar |
+   |---|---|
+   | E-mail/palavra-passe | Ativar. Em *Settings › User actions* ative a **proteção contra enumeração de e-mails**. |
+   | Google | Ativar. Android: SHA-1/SHA-256 da chave de assinatura na app Android. iOS: `GOOGLE_REVERSED_CLIENT_ID` em `iosApp/project.yml`. |
+   | Apple | Ativar. iOS: capacidade *Sign in with Apple*. Android (fluxo web): criar um *Services ID* na Apple, configurar o *Return URL* `https://<projeto>.firebaseapp.com/__/auth/handler` e preencher Services ID, Team ID, Key ID e chave privada no Firebase. |
+   | Microsoft (Outlook/Hotmail/Office 365) | Registar uma aplicação no Microsoft Entra ID (*App registrations*), tipo de conta "pessoais e organizacionais", *Redirect URI* `https://<projeto>.firebaseapp.com/__/auth/handler`; copiar *Application (client) ID* e um *client secret* para o Firebase. |
+   | Telemóvel (SMS) | Ativar (requer plano Blaze; cada SMS tem custo). Em *Settings › SMS region policy* permita apenas os países necessários (ex.: Angola, Portugal) para evitar fraude. Android: SHA-256 registado e Play Integrity. iOS: configurar APNs no Firebase (chave .p8) e `FIREBASE_ENCODED_APP_ID` (*Encoded App ID* da app iOS) em `iosApp/project.yml` para o reCAPTCHA de recurso. |
+
+   Mantenha a opção predefinida **"Uma conta por endereço de e-mail"**: se alguém tentar entrar com outro método
+   associado ao mesmo e-mail, a app pede-lhe que use o método original.
 5. **Firestore:** a app usa a base nomeada definida em `AppConfig.FIRESTORE_DATABASE_ID`
    (`composeApp/.../app/AppContainer.kt`) e `functions/src/config.ts`. Se usar outra base, altere ambos e
    `firebase.json`. Ative uma **política TTL** na coleção `rateLimits`, campo `expireAt`.

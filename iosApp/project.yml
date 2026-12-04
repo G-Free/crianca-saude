@@ -40,10 +40,14 @@ targets:
         NSLocationWhenInUseUsageDescription: "A localização aproximada é usada apenas para ordenar as unidades de saúde mais próximas."
         LSApplicationQueriesSchemes: [tel, sms, whatsapp]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIBackgroundModes: [remote-notification]
         CFBundleURLTypes:
           - CFBundleURLName: google-signin
             # Substitua pelo REVERSED_CLIENT_ID do GoogleService-Info.plist (ver docs/CONFIGURACAO.md).
             CFBundleURLSchemes: [$(GOOGLE_REVERSED_CLIENT_ID)]
+          - CFBundleURLName: firebase-auth
+            # Necessário para o reCAPTCHA do SMS e o fluxo Microsoft: "Encoded App ID" da app iOS na consola Firebase.
+            CFBundleURLSchemes: [$(FIREBASE_ENCODED_APP_ID)]
     entitlements:
       path: iosApp/iosApp.entitlements
       properties:
@@ -53,6 +57,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: ao.gfree.criancasaude
         PRODUCT_NAME: CriancaSaude
         GOOGLE_REVERSED_CLIENT_ID: com.googleusercontent.apps.CONFIGURAR
+        FIREBASE_ENCODED_APP_ID: app-1-CONFIGURAR-ios-CONFIGURAR
         FRAMEWORK_SEARCH_PATHS: ["$(inherited)", "$(SRCROOT)/../composeApp/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"]
         OTHER_LDFLAGS: ["$(inherited)", "-framework", "ComposeApp"]
         ENABLE_USER_SCRIPT_SANDBOXING: NO

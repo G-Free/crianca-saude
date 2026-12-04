@@ -55,6 +55,15 @@ test("e-mail não verificado não escreve na nuvem", async () => {
   await assertFails(setDoc(doc(unverified(ALICE), `users/${ALICE}/children/child-1`), child(ALICE)));
 });
 
+test("contas por telemóvel e Microsoft escrevem sem e-mail verificado", async () => {
+  const phone = env.authenticatedContext(ALICE, { firebase: { sign_in_provider: "phone" } }).firestore();
+  await assertSucceeds(setDoc(doc(phone, `users/${ALICE}/children/child-1`), child(ALICE)));
+  const ms = env.authenticatedContext(BOB, { firebase: { sign_in_provider: "microsoft.com" } }).firestore();
+  await assertSucceeds(setDoc(doc(ms, `users/${BOB}/children/child-1`), child(BOB)));
+  const pwd = env.authenticatedContext(BOB, { email_verified: false, firebase: { sign_in_provider: "password" } }).firestore();
+  await assertFails(setDoc(doc(pwd, `users/${BOB}/children/child-2`), child(BOB, "child-2")));
+});
+
 test("campos desconhecidos são rejeitados (hasOnly)", async () => {
   await assertFails(setDoc(doc(verified(ALICE), `users/${ALICE}/children/child-1`), child(ALICE, "child-1", { isAdmin: true })));
 });

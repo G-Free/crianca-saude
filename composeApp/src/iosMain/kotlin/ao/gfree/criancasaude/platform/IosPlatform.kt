@@ -5,6 +5,7 @@ import androidx.room.RoomDatabase
 import ao.gfree.criancasaude.app.PlatformDeps
 import ao.gfree.criancasaude.data.local.AppDatabase
 import ao.gfree.criancasaude.data.remote.IdentityProvider
+import ao.gfree.criancasaude.data.remote.PhoneCodeStep
 import ao.gfree.criancasaude.security.BiometricAuthenticator
 import ao.gfree.criancasaude.security.BiometricResult
 import ao.gfree.criancasaude.security.CryptoBox
@@ -48,6 +49,12 @@ interface IosNativeBridge {
   /** completion(idToken, rawNonce, erro) */
   fun appleSignIn(completion: (String?, String?, String?) -> Unit)
   fun signOutProviders()
+  /** Fluxo OAuth do Firebase (Microsoft). completion(erro ou null se a sessão foi iniciada). */
+  fun oauthSignIn(providerId: String, completion: (String?) -> Unit)
+  /** completion(verificationId, erro) */
+  fun sendPhoneCode(phoneNumber: String, completion: (String?, String?) -> Unit)
+  /** completion(erro ou null se a sessão foi iniciada) */
+  fun confirmPhoneCode(verificationId: String, code: String, completion: (String?) -> Unit)
   fun pickImage(completion: (NSData?) -> Unit)
   fun shareFile(data: NSData, fileName: String, mimeType: String)
   /** completion(lat, lng, estado: 0 = encontrado, 1 = sem permissão, 2 = indisponível) */
@@ -143,6 +150,29 @@ class IosIdentityProvider : IdentityProvider {
           else Result.failure(IllegalStateException(error ?: "Início de sessão cancelado.")),
         )
       }
+    }
+  }
+
+  override suspend fun nativeOAuthSignIn(providerId: String): Result<Unit> = suspendCancellableCoroutine { cont ->
+    IosBridge.native.oauthSignIn(providerId) { error ->
+      if (cont.isActive) cont.resume(if (error == null) Result.success(Unit) else Result.failure(IllegalStateException(error)))
+    }
+  }
+
+  override suspend fun sendPhoneCode(phoneNumber: String): Result<PhoneCodeStep> = suspendCancellableCoroutine { cont ->
+    IosBridge.native.sendPhoneCode(phoneNumber) { verificationId, error ->
+      if (cont.isActive) {
+        cont.resume(
+          if (verificationId != null) Result.success(PhoneCodeStep(verificationId, signedIn = false))
+          else Result.failure(IllegalStateException(error ?: "Não foi possível enviar o SMS.")),
+        )
+      }
+    }
+  }
+
+  override suspend fun confirmPhoneCode(verificationId: String, code: String): Result<Unit> = suspendCancellableCoroutine { cont ->
+    IosBridge.native.confirmPhoneCode(verificationId, code) { error ->
+      if (cont.isActive) cont.resume(if (error == null) Result.success(Unit) else Result.failure(IllegalStateException(error)))
     }
   }
 

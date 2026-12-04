@@ -1,6 +1,7 @@
 import SwiftUI
 import FirebaseCore
 import FirebaseAppCheck
+import FirebaseAuth
 import GoogleSignIn
 import ComposeApp
 
@@ -25,6 +26,20 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     }
     return true
   }
+
+  // Notificações silenciosas usadas pelo Firebase para verificar o número sem reCAPTCHA.
+  func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                   fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+    if FirebaseApp.app() != nil, Auth.auth().canHandleNotification(userInfo) {
+      completionHandler(.noData)
+      return
+    }
+    completionHandler(.noData)
+  }
+
+  func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+    if FirebaseApp.app() != nil { Auth.auth().setAPNSToken(deviceToken, type: .unknown) }
+  }
 }
 
 @main
@@ -39,7 +54,11 @@ struct iOSApp: App {
         ContentView().ignoresSafeArea(.all)
         if obscured { PrivacyCover() }
       }
-      .onOpenURL { url in _ = GIDSignIn.sharedInstance.handle(url) }
+      .onOpenURL { url in
+        // Redireções do reCAPTCHA (SMS) e dos fluxos OAuth do Firebase, depois Google Sign-In.
+        if Auth.auth().canHandle(url) { return }
+        _ = GIDSignIn.sharedInstance.handle(url)
+      }
     }
     .onChange(of: scenePhase) { phase in
       // Esconde os dados clínicos no seletor de apps e em capturas do sistema.

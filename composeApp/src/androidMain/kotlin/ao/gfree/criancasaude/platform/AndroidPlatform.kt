@@ -20,6 +20,18 @@ import ao.gfree.criancasaude.app.PlatformDeps
 import ao.gfree.criancasaude.core.urlEncode
 import ao.gfree.criancasaude.data.local.AppDatabase
 import ao.gfree.criancasaude.data.remote.IdentityProvider
+import ao.gfree.criancasaude.data.remote.PhoneCodeStep
+import com.google.android.gms.tasks.Task
+import com.google.firebase.FirebaseException
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.OAuthProvider
+import com.google.firebase.auth.PhoneAuthCredential
+import com.google.firebase.auth.PhoneAuthOptions
+import com.google.firebase.auth.PhoneAuthProvider
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
 import ao.gfree.criancasaude.security.BiometricAuthenticator
 import ao.gfree.criancasaude.security.CryptoBox
 import ao.gfree.criancasaude.security.KeyValueStore
@@ -131,6 +143,59 @@ class AndroidIdentityProvider(private val appContext: Context) : IdentityProvide
   override suspend fun appleIdToken(): Result<Pair<String, String>> =
     Result.failure(UnsupportedOperationException("Disponível apenas em iOS."))
 
+  /** Microsoft / Apple: abre o ecrã de início de sessão do fornecedor (Custom Tab) gerido pelo Firebase. */
+  override suspend fun nativeOAuthSignIn(providerId: String): Result<Unit> = runCatching {
+    val activity = CurrentActivity.get() ?: error("Indisponível")
+    val auth = FirebaseAuth.getInstance()
+    val provider = OAuthProvider.newBuilder(providerId).apply {
+      if (providerId == "microsoft.com") {
+        scopes = listOf("openid", "email", "profile")
+        addCustomParameter("prompt", "select_account")
+      } else if (providerId == "apple.com") {
+        scopes = listOf("email", "name")
+        addCustomParameter("locale", "pt")
+      }
+    }.build()
+    val pending = auth.pendingAuthResult
+    if (pending != null) pending.await() else auth.startActivityForSignInWithProvider(activity, provider).await()
+    Unit
+  }
+
+  override suspend fun sendPhoneCode(phoneNumber: String): Result<PhoneCodeStep> = runCatching {
+    val activity = CurrentActivity.get() ?: error("Indisponível")
+    val auth = FirebaseAuth.getInstance()
+    auth.setLanguageCode("pt")
+    suspendCancellableCoroutine { cont ->
+      val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
+        override fun onCodeSent(verificationId: String, token: PhoneAuthProvider.ForceResendingToken) {
+          if (cont.isActive) cont.resume(PhoneCodeStep(verificationId, signedIn = false))
+        }
+        override fun onVerificationCompleted(credential: PhoneAuthCredential) {
+          // Verificação automática (o Android leu o SMS): inicia sessão diretamente.
+          auth.signInWithCredential(credential)
+            .addOnSuccessListener { if (cont.isActive) cont.resume(PhoneCodeStep("", signedIn = true)) }
+            .addOnFailureListener { if (cont.isActive) cont.resumeWithException(it) }
+        }
+        override fun onVerificationFailed(e: FirebaseException) {
+          if (cont.isActive) cont.resumeWithException(e)
+        }
+      }
+      PhoneAuthProvider.verifyPhoneNumber(
+        PhoneAuthOptions.newBuilder(auth)
+          .setPhoneNumber(phoneNumber)
+          .setTimeout(60L, TimeUnit.SECONDS)
+          .setActivity(activity)
+          .setCallbacks(callbacks)
+          .build(),
+      )
+    }
+  }
+
+  override suspend fun confirmPhoneCode(verificationId: String, code: String): Result<Unit> = runCatching {
+    FirebaseAuth.getInstance().signInWithCredential(PhoneAuthProvider.getCredential(verificationId, code)).await()
+    Unit
+  }
+
   override suspend fun clearCredentialState() {
     runCatching { CredentialManager.create(appContext).clearCredentialState(ClearCredentialStateRequest()) }
   }
@@ -147,4 +212,11 @@ class AndroidPlatformDeps(private val context: Context, override val firebaseAva
     val dbFile = File(context.noBackupFilesDir, AppDatabase.FILE_NAME)
     return Room.databaseBuilder<AppDatabase>(context = context.applicationContext, name = dbFile.absolutePath)
   }
+}
+
+/** Espera por uma Task do Play Services sem dependências adicionais. */
+private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { cont ->
+  addOnSuccessListener { if (cont.isActive) cont.resume(it) }
+  addOnFailureListener { if (cont.isActive) cont.resumeWithException(it) }
+  addOnCanceledListener { cont.cancel() }
 }

@@ -130,12 +130,15 @@ fun App(container: AppContainer, platform: PlatformActions) {
 
   val authActions = remember(container) {
     object : AuthActions {
-      override val supportsApple: Boolean get() = container.platform.identity.supportsApple
+      override val supportsApple: Boolean get() = true
       override suspend fun signInEmail(email: String, password: String) = container.auth.signInWithEmail(email, password)
       override suspend fun signUpEmail(email: String, password: String, displayName: String) = container.auth.signUpWithEmail(email, password, displayName)
       override suspend fun resetPassword(email: String) = container.auth.sendPasswordReset(email)
       override suspend fun signInGoogle() = container.auth.signInWithGoogle()
       override suspend fun signInApple() = container.auth.signInWithApple()
+      override suspend fun signInMicrosoft() = container.auth.signInWithOAuth("microsoft.com")
+      override suspend fun sendPhoneCode(phoneNumber: String) = container.auth.sendPhoneCode(phoneNumber)
+      override suspend fun confirmPhoneCode(verificationId: String, code: String) = container.auth.confirmPhoneCode(verificationId, code)
     }
   }
 

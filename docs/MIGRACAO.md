@@ -37,8 +37,10 @@ cada constatação foi tratada.
 
 ## Outras alterações
 
-- **Multiplataforma:** Kotlin Multiplatform + Compose Multiplatform; app iOS em `iosApp/` com Google e
-  Sign in with Apple (exigido pela App Store quando há login social).
+- **Multiplataforma:** Kotlin Multiplatform + Compose Multiplatform; app iOS em `iosApp/`.
+- **Métodos de entrada / criação de conta:** e-mail e palavra-passe, Google, Apple (iOS e Android),
+  Microsoft (Outlook/Hotmail/Office 365) e número de telemóvel por SMS. Contas criadas automaticamente no
+  primeiro acesso. Sign in with Apple é exigido pela App Store quando há login social.
 - **Identificadores:** pacote `ao.gfree.criancasaude` (antes `com.example` / `com.aistudio…`). É preciso
   registar as novas apps no Firebase (ver `docs/CONFIGURACAO.md`). Os dados da versão 1 ficavam apenas no
   telemóvel sem cifra; não são migrados automaticamente. Os dados já sincronizados na nuvem (crianças,

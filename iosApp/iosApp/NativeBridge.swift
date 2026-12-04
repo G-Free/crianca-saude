@@ -7,6 +7,7 @@ import PhotosUI
 import UniformTypeIdentifiers
 import CoreLocation
 import FirebaseCore
+import FirebaseAuth
 import GoogleSignIn
 import ComposeApp
 
@@ -66,6 +67,59 @@ final class NativeBridge: NSObject, IosNativeBridge {
 
   func signOutProviders() {
     GIDSignIn.sharedInstance.signOut()
+  }
+
+  // MARK: Microsoft (fluxo OAuth gerido pelo Firebase)
+
+  private var oauthProvider: OAuthProvider?
+
+  func oauthSignIn(providerId: String, completion: @escaping (String?) -> Void) {
+    DispatchQueue.main.async {
+      let provider = OAuthProvider(providerID: providerId)
+      if providerId == "microsoft.com" {
+        provider.scopes = ["openid", "email", "profile"]
+        provider.customParameters = ["prompt": "select_account"]
+      }
+      self.oauthProvider = provider
+      provider.getCredentialWith(nil) { credential, error in
+        guard let credential = credential, error == nil else {
+          self.oauthProvider = nil
+          completion(error.map { NativeBridge.authMessage($0) } ?? "Início de sessão cancelado.")
+          return
+        }
+        Auth.auth().signIn(with: credential) { _, error in
+          self.oauthProvider = nil
+          completion(error.map { NativeBridge.authMessage($0) })
+        }
+      }
+    }
+  }
+
+  // MARK: Telemóvel (SMS)
+
+  func sendPhoneCode(phoneNumber: String, completion: @escaping (String?, String?) -> Void) {
+    DispatchQueue.main.async {
+      Auth.auth().languageCode = "pt"
+      PhoneAuthProvider.provider().verifyPhoneNumber(phoneNumber, uiDelegate: nil) { verificationID, error in
+        completion(verificationID, error.map { NativeBridge.authMessage($0) })
+      }
+    }
+  }
+
+  func confirmPhoneCode(verificationId: String, code: String, completion: @escaping (String?) -> Void) {
+    let credential = PhoneAuthProvider.provider().credential(withVerificationID: verificationId, verificationCode: code)
+    Auth.auth().signIn(with: credential) { _, error in
+      completion(error.map { NativeBridge.authMessage($0) })
+    }
+  }
+
+  /// Devolve o código de erro Firebase (ex.: "invalid-verification-code") para ser traduzido no Kotlin.
+  static func authMessage(_ error: Error) -> String {
+    let ns = error as NSError
+    if let name = ns.userInfo["FIRAuthErrorUserInfoNameKey"] as? String {
+      return name.replacingOccurrences(of: "ERROR_", with: "").replacingOccurrences(of: "_", with: "-").lowercased()
+    }
+    return ns.localizedDescription
   }
 
   // MARK: Seletor de fotos (PHPicker, sem permissão de acesso à galeria)

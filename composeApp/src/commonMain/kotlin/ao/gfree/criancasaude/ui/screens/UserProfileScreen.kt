@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.sp
 import ao.gfree.criancasaude.platform.AudioChime
 import ao.gfree.criancasaude.domain.Child
 import ao.gfree.criancasaude.data.FirestoreSyncState
-import ao.gfree.criancasaude.ui.auth.GoogleSignInButton
+import ao.gfree.criancasaude.ui.auth.SocialSignInButtons
 import ao.gfree.criancasaude.ui.components.DeleteChildDialog
 import ao.gfree.criancasaude.ui.components.EditChildDialog
 import ao.gfree.criancasaude.ui.components.formatChildAge
@@ -172,7 +172,7 @@ fun UserProfileScreen(
           ) {
             if (firebaseUser != null) {
               val displayName = firebaseUser.displayName?.takeIf { it.isNotBlank() } ?: "Pai / Mãe / Encarregado"
-              val email = firebaseUser.email?.takeIf { it.isNotBlank() } ?: "Conta autenticada"
+              val email = firebaseUser.label.ifBlank { "Conta autenticada" }
 
               Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -332,7 +332,7 @@ fun UserProfileScreen(
                 }
               }
 
-              GoogleSignInButton(
+              SocialSignInButtons(
                 onAuthSuccess = {
                   authError = null
                   onAuthSuccess()

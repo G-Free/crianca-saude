@@ -20,6 +20,7 @@ Não abra *issues* públicas. Contacte os mantenedores em privado através da fu
 | Fuga de dados para a IA | Consentimento explícito e revogável; contexto sem nome, data de nascimento, contactos nem unidade; o servidor volta a remover nomes, telefones e e-mails; instruções que impedem diagnóstico e dosagens |
 | Registos de depuração | `AppLog` não escreve nada em release; R8 remove `Log.d/i/w`; nenhuma mensagem inclui dados pessoais |
 | Ficheiros partilhados (PDF/JSON) | Escritos numa pasta temporária exposta apenas por `FileProvider` restrito e apagados automaticamente |
+| Abuso de SMS (fraude de tarifação) | Política de regiões SMS no Firebase, App Check/Play Integrity e reCAPTCHA no envio do código |
 | Tráfego de rede | Só HTTPS (`cleartextTrafficPermitted=false`) |
 | Direitos do titular | Exportação completa (JSON) e eliminação da conta com apagamento recursivo na nuvem |
 

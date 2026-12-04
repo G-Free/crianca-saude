@@ -12,22 +12,40 @@ import kotlinx.coroutines.flow.map
 data class AppUser(
   val uid: String,
   val email: String?,
+  val phoneNumber: String? = null,
   val displayName: String?,
   val emailVerified: Boolean,
   val providers: List<String>,
   val role: UserRole,
 ) {
-  /** Contas Google/Apple têm o e-mail verificado pelo fornecedor. */
-  val canSync: Boolean get() = emailVerified || providers.any { it == "google.com" || it == "apple.com" }
+  /** Contas Google/Apple/Microsoft/telemóvel são verificadas pelo próprio fornecedor. */
+  val canSync: Boolean get() = emailVerified || providers.any { it in VERIFIED_PROVIDERS }
+  /** Identificação a mostrar (e-mail ou, para contas por SMS, o número). */
+  val label: String get() = email?.takeIf { it.isNotBlank() } ?: phoneNumber.orEmpty()
   val isProfessional: Boolean get() = role == UserRole.PEDIATRICIAN || role == UserRole.NURSE
 }
 
-/** Fornecedor nativo de tokens de identidade (Google / Apple), implementado por plataforma. */
+/** Fornecedores com verificação própria (não exigem confirmação de e-mail para sincronizar). */
+val VERIFIED_PROVIDERS = setOf("google.com", "apple.com", "microsoft.com", "phone")
+
+/** Resultado do envio do código SMS. [signedIn] = o Android verificou o número automaticamente. */
+data class PhoneCodeStep(val verificationId: String, val signedIn: Boolean)
+
+/**
+ * Métodos de início de sessão que dependem dos SDKs nativos de cada plataforma.
+ * Os métodos "native*" iniciam sessão diretamente no SDK Firebase nativo; o estado propaga-se
+ * automaticamente ao SDK multiplataforma (é a mesma instância de FirebaseAuth).
+ */
 interface IdentityProvider {
   val supportsApple: Boolean
   suspend fun googleIdToken(): Result<String>
-  /** Devolve (idToken, rawNonce). */
+  /** Apple no iOS (ecrã nativo). Devolve (idToken, rawNonce). Em Android usa-se [nativeOAuthSignIn]. */
   suspend fun appleIdToken(): Result<Pair<String, String>>
+  /** Fluxo OAuth genérico do Firebase (ex.: "microsoft.com", "apple.com" em Android). */
+  suspend fun nativeOAuthSignIn(providerId: String): Result<Unit>
+  /** Envia o SMS de verificação para um número no formato internacional (+244…). */
+  suspend fun sendPhoneCode(phoneNumber: String): Result<PhoneCodeStep>
+  suspend fun confirmPhoneCode(verificationId: String, code: String): Result<Unit>
   suspend fun clearCredentialState()
 }
 
@@ -57,6 +75,7 @@ class AuthService(
     return AppUser(
       uid = uid,
       email = email,
+      phoneNumber = phoneNumber,
       displayName = displayName,
       emailVerified = isEmailVerified,
       providers = providerData.map { it.providerId },
@@ -98,10 +117,26 @@ class AuthService(
   }
 
   suspend fun signInWithApple(): Result<Unit> {
+    if (!identity.supportsApple) return signInWithOAuth("apple.com")
     val (token, nonce) = identity.appleIdToken().getOrElse { return Result.failure(it) }
     return runAuth {
       auth().signInWithCredential(OAuthProvider.credential(providerId = "apple.com", idToken = token, rawNonce = nonce))
     }
+  }
+
+  /** Microsoft (Outlook/Hotmail/Office 365) e Apple em Android, via fluxo OAuth do Firebase. */
+  suspend fun signInWithOAuth(providerId: String): Result<Unit> =
+    identity.nativeOAuthSignIn(providerId).recoverCatching { throw AuthException(friendlyMessage(it)) }
+
+  suspend fun sendPhoneCode(rawPhone: String): Result<PhoneCodeStep> {
+    val phone = normalizePhone(rawPhone) ?: return Result.failure(AuthException("Número inválido. Use o formato +244 9XX XXX XXX."))
+    return identity.sendPhoneCode(phone).recoverCatching { throw AuthException(friendlyMessage(it)) }
+  }
+
+  suspend fun confirmPhoneCode(verificationId: String, code: String): Result<Unit> {
+    val clean = code.filter { it.isDigit() }
+    if (clean.length != 6) return Result.failure(AuthException("O código tem 6 dígitos."))
+    return identity.confirmPhoneCode(verificationId, clean).recoverCatching { throw AuthException(friendlyMessage(it)) }
   }
 
   suspend fun signOut() {
@@ -117,10 +152,19 @@ class AuthService(
     Result.failure(AuthException(friendlyMessage(e)))
   }
 
-  private fun friendlyMessage(e: Exception): String {
+  private fun friendlyMessage(e: Throwable): String {
+    if (e is AuthException) return e.message.orEmpty()
     val name = e::class.simpleName.orEmpty()
     val msg = e.message.orEmpty().lowercase()
     return when {
+      "exists-with-different-credential" in msg || "existswithdifferentcredential" in msg || "collision" in name.lowercase() ->
+        "Já existe uma conta com este e-mail criada com outro método. Entre com o método que usou da primeira vez."
+      "invalid-verification-code" in msg || "invalidverificationcode" in msg || ("code" in msg && "invalid" in msg) -> "Código SMS incorreto."
+      "session-expired" in msg || "code-expired" in msg -> "O código expirou. Peça um novo."
+      "invalid-phone-number" in msg || "phone number" in msg && "invalid" in msg -> "Número de telemóvel inválido."
+      "operation-not-allowed" in msg || "not enabled" in msg || "operation is not allowed" in msg ->
+        "Este método de entrada ainda não está ativo. Use outro método."
+      "quota" in msg -> "Limite de SMS atingido. Tente mais tarde ou use outro método."
       "network" in name.lowercase() || "network" in msg -> "Sem ligação à internet. Tente novamente."
       "weakpassword" in name.lowercase() -> "Palavra-passe demasiado fraca."
       "toomanyrequests" in name.lowercase() || "too-many" in msg -> "Demasiadas tentativas. Aguarde alguns minutos."
@@ -130,6 +174,18 @@ class AuthService(
   }
 
   companion object {
+    /** Converte para E.164; aceita números angolanos sem indicativo (9XX XXX XXX). */
+    fun normalizePhone(raw: String): String? {
+      val digits = raw.filter { it.isDigit() }
+      val e164 = when {
+        raw.trim().startsWith("+") -> "+$digits"
+        digits.startsWith("00") -> "+${digits.drop(2)}"
+        digits.length == 9 && digits.startsWith("9") -> "+244$digits"
+        else -> "+$digits"
+      }
+      return e164.takeIf { Regex("^\\+[1-9]\\d{7,14}$").matches(it) }
+    }
+
     /** Mínimo 10 caracteres com letras e números. */
     fun validatePassword(password: String): String? = when {
       password.length < 10 -> "A palavra-passe deve ter pelo menos 10 caracteres."

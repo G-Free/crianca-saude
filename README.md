@@ -14,9 +14,9 @@ directório de unidades de saúde, partilha temporária com profissionais verifi
 | `composeApp/src/androidMain` | Implementações Android (Keystore, BiometricPrompt, Credential Manager, WorkManager) |
 | `composeApp/src/iosMain` | Implementações iOS em Kotlin (LocalAuthentication, ficheiros, ponte para Swift) |
 | `iosApp/` | App iOS (SwiftUI + ponte nativa: CryptoKit/Keychain, Google/Apple Sign-In, PHPicker) — projeto Xcode gerado com XcodeGen |
-| `functions/` | Cloud Functions (TypeScript): partilhas, portal profissional, assistente IA, auditoria, conta |
-| `firestore.rules` | Regras de segurança (geradas por `scripts/gen_rules.py`) |
-| `tests/rules/` | Testes das regras no emulador Firestore |
+| `supabase/migrations/` | Base de dados Postgres: tabelas, RLS, validação, partilhas, auditoria, papéis |
+| `supabase/functions/` | Edge Function do assistente IA (Deno, Gemini) |
+| `supabase/tests/` | Testes de segurança da base (SQL) |
 | `docs/` | Arquitetura, configuração, segurança e notas de migração |
 
 ## Compilar
@@ -32,20 +32,18 @@ Pré-requisitos: JDK 17+, Android SDK 36; para iOS, macOS com Xcode 16+ e [Xcode
 ./gradlew :composeApp:iosSimulatorArm64Test
 cd iosApp && xcodegen generate && open iosApp.xcodeproj
 
-# Cloud Functions
-cd functions && npm ci && npm run build && npm test
-
-# Regras Firestore (emulador)
-cd tests/rules && npm ci && npm test
+# Edge Function
+deno check supabase/functions/assistant-chat/index.ts
 ```
 
-Sem ficheiros de configuração Firebase a app compila e funciona **apenas localmente** (sem conta nem nuvem).
-Para ligar ao Firebase siga [docs/CONFIGURACAO.md](docs/CONFIGURACAO.md).
+A app usa o projeto Supabase indicado em `AppConfig` e **só funciona com conta iniciada**. A configuração
+de e-mails (Gmail SMTP com códigos de 6 dígitos), métodos de entrada, IA e papéis está em
+[docs/CONFIGURACAO.md](docs/CONFIGURACAO.md).
 
 ## Documentação
 
 - [Arquitetura](docs/ARQUITETURA.md)
-- [Configuração Firebase, App Check, IA e publicação](docs/CONFIGURACAO.md)
+- [Configuração Supabase, e-mail (Gmail), métodos de entrada, IA e publicação](docs/CONFIGURACAO.md)
 - [Modelo de segurança e privacidade](SECURITY.md)
 - [O que mudou face à versão 1 (correspondência com a auditoria)](docs/MIGRACAO.md)
 

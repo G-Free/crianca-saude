@@ -60,3 +60,13 @@ cada constatação foi tratada.
 2. Curvas de crescimento com as tabelas OMS (z-scores por idade/sexo).
 3. Lembretes com notificações locais (vacinas, medicação).
 4. Teste de intrusão independente (OWASP MASVS) e revisão jurídica de proteção de dados.
+
+## Mudança de backend: Firebase → Supabase
+
+- Base de dados Postgres com RLS por utilizador e validação de cada registo no servidor; funções
+  `SECURITY DEFINER` para partilhas, portal profissional, auditoria e eliminação de conta.
+- A app passou a exigir conta (o modo "usar só neste dispositivo" foi removido).
+- Confirmação de conta e recuperação da palavra-passe por código de 6 dígitos enviado por e-mail
+  (SMTP Gmail ou outro), introduzido na app.
+- Entrada com Google, Apple, Microsoft (Azure) e SMS através do Supabase Auth.
+

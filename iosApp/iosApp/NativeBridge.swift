@@ -17,11 +17,11 @@ final class NativeBridge: NSObject, IosNativeBridge {
 
   private lazy var dataKey: SymmetricKey = KeychainKey.loadOrCreate(account: "data-key-v1")
 
-  func seal(plain: Data) -> Data? {
+  func seal(plain_ plain: Data) -> Data? {
     try? AES.GCM.seal(plain, using: dataKey).combined
   }
 
-  func open(sealed: Data) -> Data? {
+  func open(sealed_ sealed: Data) -> Data? {
     guard let box = try? AES.GCM.SealedBox(combined: sealed) else { return nil }
     return try? AES.GCM.open(box, using: dataKey)
   }

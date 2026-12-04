@@ -33,6 +33,14 @@ jobs:
           set -o pipefail
           chmod +x gradlew
           ./gradlew --no-configuration-cache :composeApp:assembleDebug :composeApp:assembleRelease :composeApp:testDebugUnitTest :composeApp:lintDebug 2>&1 | tee build.log
+      - name: Preparar APK para instalação
+        run: cp composeApp/build/outputs/apk/debug/composeApp-debug.apk CriancaSaude-debug.apk
+      - name: Publicar APK (Artifacts do workflow)
+        uses: actions/upload-artifact@v4
+        with:
+          name: CriancaSaude-debug-apk
+          path: CriancaSaude-debug.apk
+          retention-days: 14
       - name: Publicar erros de compilação
         if: failure()
         env:

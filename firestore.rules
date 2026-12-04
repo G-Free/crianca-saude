@@ -1,0 +1,288 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidChild(data) {
+      return data.id is string && data.id.size() <= 128 &&
+             data.userId is string && data.userId.size() <= 128 &&
+             data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+             data.birthDate is string && data.birthDate.size() == 10 &&
+             data.gender is string && (data.gender == 'M' || data.gender == 'F') &&
+             data.bloodType is string && data.bloodType.size() <= 10 &&
+             (!('allergies' in data) || (data.allergies is string && data.allergies.size() <= 500)) &&
+             (!('chronicConditions' in data) || (data.chronicConditions is string && data.chronicConditions.size() <= 500)) &&
+             (!('emergencyContactName' in data) || (data.emergencyContactName is string && data.emergencyContactName.size() <= 120)) &&
+             (!('emergencyContactPhone' in data) || (data.emergencyContactPhone is string && data.emergencyContactPhone.size() <= 30)) &&
+             (!('secondaryContactName' in data) || (data.secondaryContactName is string && data.secondaryContactName.size() <= 120)) &&
+             (!('secondaryContactPhone' in data) || (data.secondaryContactPhone is string && data.secondaryContactPhone.size() <= 30)) &&
+             (!('healthCenter' in data) || (data.healthCenter is string && data.healthCenter.size() <= 150)) &&
+             (!('photoUri' in data) || (data.photoUri is string && data.photoUri.size() <= 500)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidVaccine(data) {
+      return data.id is string && data.id.size() <= 128 &&
+             data.userId is string && data.userId.size() <= 128 &&
+             data.childId is string && data.childId.size() <= 128 &&
+             data.vaccineCode is string && data.vaccineCode.size() <= 30 &&
+             data.vaccineName is string && data.vaccineName.size() <= 100 &&
+             data.status is string && (data.status == 'COMPLETED' || data.status == 'UPCOMING' || data.status == 'OVERDUE') &&
+             (!('doseLabel' in data) || (data.doseLabel is string && data.doseLabel.size() <= 50)) &&
+             (!('targetAgeMonths' in data) || data.targetAgeMonths is int) &&
+             (!('administeredDate' in data) || (data.administeredDate is string && data.administeredDate.size() <= 20)) &&
+             (!('batchNumber' in data) || (data.batchNumber is string && data.batchNumber.size() <= 50)) &&
+             (!('healthPost' in data) || (data.healthPost is string && data.healthPost.size() <= 150)) &&
+             (!('vaccinatorName' in data) || (data.vaccinatorName is string && data.vaccinatorName.size() <= 100)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidGrowth(data) {
+      return data.id is string && data.id.size() <= 128 &&
+             data.userId is string && data.userId.size() <= 128 &&
+             data.childId is string && data.childId.size() <= 128 &&
+             data.date is string && data.date.size() == 10 &&
+             data.ageMonths is int && data.ageMonths >= 0 && data.ageMonths <= 240 &&
+             data.weightKg is number && data.weightKg > 0 && data.weightKg <= 200 &&
+             data.heightCm is number && data.heightCm > 0 && data.heightCm <= 250 &&
+             (!('headCircumferenceCm' in data) || (data.headCircumferenceCm is number && data.headCircumferenceCm > 0 && data.headCircumferenceCm <= 100)) &&
+             (!('nutritionalStatus' in data) || (data.nutritionalStatus is string && data.nutritionalStatus.size() <= 30)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidMedication(data) {
+      return data.id is string && data.id.size() <= 128 &&
+             data.userId is string && data.userId.size() <= 128 &&
+             data.childId is string && data.childId.size() <= 128 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+             data.dosage is string && data.dosage.size() <= 50 &&
+             data.frequencyHours is int && data.frequencyHours > 0 && data.frequencyHours <= 72 &&
+             data.startDate is string && data.startDate.size() == 10 &&
+             data.active is bool &&
+             (!('durationDays' in data) || data.durationDays is int) &&
+             (!('instructions' in data) || (data.instructions is string && data.instructions.size() <= 500)) &&
+             (!('nextDoseTime' in data) || (data.nextDoseTime is string && data.nextDoseTime.size() <= 20)) &&
+             (!('dosesTakenToday' in data) || data.dosesTakenToday is int) &&
+             (!('totalDosesToday' in data) || data.totalDosesToday is int) &&
+             (!('lastTakenTimestamp' in data) || (data.lastTakenTimestamp is string && data.lastTakenTimestamp.size() <= 40)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidConsultation(data) {
+      return data.id is string && data.id.size() <= 128 &&
+             data.userId is string && data.userId.size() <= 128 &&
+             data.childId is string && data.childId.size() <= 128 &&
+             data.date is string && data.date.size() == 10 &&
+             data.healthFacility is string && data.healthFacility.size() <= 150 &&
+             data.doctorName is string && data.doctorName.size() <= 120 &&
+             data.specialty is string && data.specialty.size() <= 80 &&
+             (!('reason' in data) || (data.reason is string && data.reason.size() <= 500)) &&
+             (!('diagnosis' in data) || (data.diagnosis is string && data.diagnosis.size() <= 500)) &&
+             (!('treatmentPlan' in data) || (data.treatmentPlan is string && data.treatmentPlan.size() <= 500)) &&
+             (!('returnDate' in data) || (data.returnDate is string && data.returnDate.size() <= 20)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidExam(data) {
+      return data.id is string && data.id.size() <= 128 &&
+             data.userId is string && data.userId.size() <= 128 &&
+             data.childId is string && data.childId.size() <= 128 &&
+             data.title is string && data.title.size() <= 150 &&
+             data.category is string && (data.category == 'LABORATORY' || data.category == 'IMAGING' || data.category == 'CARDIOLOGY' || data.category == 'OTHER') &&
+             data.date is string && data.date.size() == 10 &&
+             data.facility is string && data.facility.size() <= 150 &&
+             data.isAbnormal is bool &&
+             (!('resultSummary' in data) || (data.resultSummary is string && data.resultSummary.size() <= 1000)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidGoal(data) {
+      return data.id is string && data.id.size() <= 128 &&
+             data.userId is string && data.userId.size() <= 128 &&
+             data.childId is string && data.childId.size() <= 128 &&
+             data.hydrationTargetMl is int && data.hydrationTargetMl >= 500 && data.hydrationTargetMl <= 3000 &&
+             data.hydrationCurrentMl is int && data.hydrationCurrentMl >= 0 &&
+             data.activityTargetMinutes is int && data.activityTargetMinutes >= 15 && data.activityTargetMinutes <= 300 &&
+             data.activityCurrentMinutes is int && data.activityCurrentMinutes >= 0 &&
+             (!('hydrationIntervalHours' in data) || data.hydrationIntervalHours is int) &&
+             (!('streakDays' in data) || data.streakDays is int) &&
+             (!('lastUpdatedDate' in data) || (data.lastUpdatedDate is string && data.lastUpdatedDate.size() <= 20)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidDoctor(data) {
+      return data.id is string && data.id.size() <= 128 &&
+             data.userId is string && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() <= 120 &&
+             data.specialty is string && data.specialty.size() <= 80 &&
+             data.phoneNumber is string && data.phoneNumber.size() <= 30 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 100)) &&
+             (!('facility' in data) || (data.facility is string && data.facility.size() <= 150)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidShare(data) {
+      return data.id is string && data.id.size() <= 128 &&
+             data.userId is string && data.userId.size() <= 128 &&
+             data.childId is string && data.childId.size() <= 128 &&
+             data.professionalTitle is string && data.professionalTitle.size() <= 120 &&
+             data.allowedModules is string && data.allowedModules.size() <= 200 &&
+             data.active is bool &&
+             data.tokenCode is string && data.tokenCode.size() <= 30 &&
+             (!('durationLabel' in data) || (data.durationLabel is string && data.durationLabel.size() <= 30)) &&
+             (!('validUntil' in data) || (data.validUntil is string && data.validUntil.size() <= 50)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    // USER SUBCOLLECTIONS
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+
+      match /children/{childId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(childId) &&
+                         incoming().userId == userId &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         isValidChild(incoming());
+        allow update: if isOwner(userId) && isValidId(childId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidChild(incoming());
+        allow delete: if isOwner(userId) && isValidId(childId);
+      }
+
+      match /vaccines/{vaccineId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(vaccineId) &&
+                         incoming().userId == userId &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         isValidVaccine(incoming());
+        allow update: if isOwner(userId) && isValidId(vaccineId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidVaccine(incoming());
+        allow delete: if isOwner(userId) && isValidId(vaccineId);
+      }
+
+      match /growth/{growthId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(growthId) &&
+                         incoming().userId == userId &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         isValidGrowth(incoming());
+        allow update: if isOwner(userId) && isValidId(growthId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidGrowth(incoming());
+        allow delete: if isOwner(userId) && isValidId(growthId);
+      }
+
+      match /medications/{medicationId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(medicationId) &&
+                         incoming().userId == userId &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         isValidMedication(incoming());
+        allow update: if isOwner(userId) && isValidId(medicationId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidMedication(incoming());
+        allow delete: if isOwner(userId) && isValidId(medicationId);
+      }
+
+      match /consultations/{consultationId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(consultationId) &&
+                         incoming().userId == userId &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         isValidConsultation(incoming());
+        allow update: if isOwner(userId) && isValidId(consultationId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidConsultation(incoming());
+        allow delete: if isOwner(userId) && isValidId(consultationId);
+      }
+
+      match /exams/{examId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(examId) &&
+                         incoming().userId == userId &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         isValidExam(incoming());
+        allow update: if isOwner(userId) && isValidId(examId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidExam(incoming());
+        allow delete: if isOwner(userId) && isValidId(examId);
+      }
+
+      match /goals/{goalId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(goalId) &&
+                         incoming().userId == userId &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         isValidGoal(incoming());
+        allow update: if isOwner(userId) && isValidId(goalId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidGoal(incoming());
+        allow delete: if isOwner(userId) && isValidId(goalId);
+      }
+
+      match /doctors/{doctorId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(doctorId) &&
+                         incoming().userId == userId &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         isValidDoctor(incoming());
+        allow update: if isOwner(userId) && isValidId(doctorId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidDoctor(incoming());
+        allow delete: if isOwner(userId) && isValidId(doctorId);
+      }
+
+      match /shares/{shareId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(shareId) &&
+                         incoming().userId == userId &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         isValidShare(incoming());
+        allow update: if isOwner(userId) && isValidId(shareId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidShare(incoming());
+        allow delete: if isOwner(userId) && isValidId(shareId);
+      }
+    }
+  }
+}

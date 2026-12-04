@@ -1,0 +1,6 @@
+{
+  "name": "CriançaSaúde",
+  "description": "Caderneta e registo clínico infantil gerido exclusivamente pelos pais ou responsáveis familiares.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

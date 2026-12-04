@@ -1,0 +1,16 @@
+{
+  "emulators": {
+    "auth": {
+      "port": 9099
+    },
+    "firestore": {
+      "port": 8085
+    }
+  },
+  "firestore": [
+    {
+      "database": "ai-studio-android-crianasa-fde88001-930e-4fb5-aa17-f6ad6a1096f1",
+      "rules": "firestore.rules"
+    }
+  ]
+}

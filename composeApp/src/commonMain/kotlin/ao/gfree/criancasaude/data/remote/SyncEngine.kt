@@ -124,7 +124,10 @@ class SyncEngine(
             AppLog.w("Sync", "Listener ${adapter.kind.name} falhou", e)
             _status.value = SyncStatus.Error("Não foi possível receber dados da nuvem.")
           }
-          .collect { snapshot -> reconcile(uid, adapter, snapshot.documents) }
+          .collect { snapshot ->
+            // Um snapshot vindo da cache (ex.: sem rede) pode estar vazio: nunca o usar para apagar dados locais.
+            reconcile(uid, adapter, snapshot.documents, allowDeletes = !snapshot.metadata.isFromCache)
+          }
       }
     }
   }
@@ -135,7 +138,7 @@ class SyncEngine(
     listeningUid = null
   }
 
-  private suspend fun <D> reconcile(uid: String, adapter: SyncAdapter<D>, docs: List<DocumentSnapshot>) {
+  private suspend fun <D> reconcile(uid: String, adapter: SyncAdapter<D>, docs: List<DocumentSnapshot>, allowDeletes: Boolean) {
     val remoteIds = HashSet<String>()
     for (doc in docs) {
       val (value, remoteUpdated) = adapter.read(doc) ?: continue
@@ -152,6 +155,7 @@ class SyncEngine(
       }
     }
     // Registos que existiam na nuvem e foram apagados noutro dispositivo.
+    if (!allowDeletes) return
     store.entities(uid, adapter.kind)
       .filter { it.remoteKnown && it.id !in remoteIds && !store.hasPending(uid, adapter.kind, it.id) }
       .forEach { store.rawDelete(uid, adapter.kind, it.id) }

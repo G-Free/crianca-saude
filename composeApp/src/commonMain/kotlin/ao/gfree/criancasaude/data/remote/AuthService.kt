@@ -41,7 +41,8 @@ class AuthService(
   private val auth: () -> FirebaseAuth,
   private val identity: IdentityProvider,
 ) {
-  val userFlow: Flow<AppUser?> = auth().authStateChanged.map { it?.toAppUser() }
+  /** Avaliado só quando usado (o Firebase pode não estar configurado). */
+  val userFlow: Flow<AppUser?> get() = auth().authStateChanged.map { it?.toAppUser() }
 
   val currentUid: String? get() = runCatching { auth().currentUser?.uid }.getOrNull()
 

@@ -24,13 +24,9 @@ targets:
   iosApp:
     type: application
     platform: iOS
+    # GoogleService-Info.plist (não versionado) é incluído automaticamente se existir em iosApp/ ao gerar o projeto.
     sources:
       - path: iosApp
-        excludes:
-          - "GoogleService-Info.plist.example"
-      - path: iosApp/GoogleService-Info.plist
-        optional: true
-        buildPhase: resources
     info:
       path: iosApp/Info.plist
       properties:

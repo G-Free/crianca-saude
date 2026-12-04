@@ -321,7 +321,13 @@ fun App(container: AppContainer, platform: PlatformActions) {
         val contextSummary = remember(child.id, childVaccines, childGrowth, childMeds, childConsultations, childHistoryEvents, childMilestones) {
           repository.buildAssistantChildContext(child.id)
         }
-        val assistantVm = viewModel { AssistantViewModel(send = { req -> container.cloud.assistantChat(req) }) }
+        val assistantVm = viewModel {
+          AssistantViewModel(send = { req ->
+            // Garante que o consentimento já chegou ao servidor antes da primeira pergunta.
+            repository.syncPendingOfflineChanges()
+            container.cloud.assistantChat(req)
+          })
+        }
         AssistantScreen(
           child = child,
           childContextSummary = contextSummary,

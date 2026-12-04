@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import ao.gfree.criancasaude.core.DateUtils
 import ao.gfree.criancasaude.core.formatMillis
 import ao.gfree.criancasaude.data.remote.SharedChildSnapshot
 import ao.gfree.criancasaude.domain.*
@@ -120,7 +121,7 @@ fun ProfessionalPortalScreen(
     onSelectChild = {},
     onAddConsultation = { if (canWrite("consultas")) write("consultation", it) else context.toast("Módulo não autorizado.") },
     onAddGrowthRecord = { w, h, head, notes ->
-      if (canWrite("crescimento")) write("growth", GrowthRecord(childId = snap.childId, weightKg = w, heightCm = h, headCircumferenceCm = head, notes = notes))
+      if (canWrite("crescimento")) write("growth", GrowthRecord(childId = snap.childId, date = DateUtils.todayIso(), ageMonths = DateUtils.ageInMonths(snap.child.birthDate), weightKg = w, heightCm = h, headCircumferenceCm = head, notes = notes))
       else context.toast("Módulo não autorizado.")
     },
     onAddMedication = { if (canWrite("medicacao")) write("medication", it) else context.toast("Módulo não autorizado.") },

@@ -33,100 +33,28 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
-/** Ações de autenticação fornecidas pela app (ver AppViewModel); a UI não fala com o Firebase diretamente. */
+/** Ações de autenticação fornecidas pela app; a UI não fala com o servidor diretamente. */
 interface AuthActions {
   val supportsApple: Boolean
   suspend fun signInEmail(email: String, password: String): Result<Unit>
-  suspend fun signUpEmail(email: String, password: String, displayName: String): Result<Unit>
+  /** Devolve true quando é preciso introduzir o código de 6 dígitos enviado por e-mail. */
+  suspend fun signUpEmail(email: String, password: String, displayName: String): Result<Boolean>
+  suspend fun verifyEmailCode(email: String, code: String): Result<Unit>
+  suspend fun resendEmailCode(email: String): Result<Unit>
   suspend fun resetPassword(email: String): Result<Unit>
+  suspend fun confirmPasswordReset(email: String, code: String, newPassword: String): Result<Unit>
   suspend fun signInGoogle(): Result<Unit>
   suspend fun signInApple(): Result<Unit>
+  suspend fun signInMicrosoft(): Result<Unit>
+  suspend fun sendPhoneCode(phoneNumber: String): Result<ao.gfree.criancasaude.data.remote.PhoneCodeStep>
+  suspend fun confirmPhoneCode(verificationId: String, code: String): Result<Unit>
 }
 
 val LocalAuthActions = staticCompositionLocalOf<AuthActions> { error("AuthActions não fornecido") }
 
 @Composable
-fun AppleSignInButton(
-  modifier: Modifier = Modifier,
-  onAuthSuccess: () -> Unit,
-  onAuthError: (String) -> Unit
-) {
-  val actions = LocalAuthActions.current
-  if (!actions.supportsApple) return
-  val scope = rememberCoroutineScope()
-  var isLoading by remember { mutableStateOf(false) }
-  Button(
-    onClick = {
-      isLoading = true
-      scope.launch {
-        actions.signInApple()
-          .onSuccess { onAuthSuccess() }
-          .onFailure { onAuthError(it.message ?: "Não foi possível iniciar sessão com a Apple.") }
-        isLoading = false
-      }
-    },
-    enabled = !isLoading,
-    colors = ButtonDefaults.buttonColors(containerColor = Color.Black, contentColor = Color.White),
-    modifier = modifier.fillMaxWidth().height(50.dp).testTag("apple_signin_button"),
-    shape = RoundedCornerShape(12.dp)
-  ) {
-    Text("Continuar com a Apple", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
-  }
-}
-
-@Composable
-fun GoogleSignInButton(
-  modifier: Modifier = Modifier,
-  onAuthSuccess: () -> Unit,
-  onAuthError: (String) -> Unit
-) {
-  val actions = LocalAuthActions.current
-  val coroutineScope = rememberCoroutineScope()
-  var isLoading by remember { mutableStateOf(false) }
-
-  OutlinedButton(
-    onClick = {
-      isLoading = true
-      coroutineScope.launch {
-        actions.signInGoogle()
-          .onSuccess { onAuthSuccess() }
-          .onFailure { onAuthError(it.message ?: "Não foi possível iniciar sessão com a Google.") }
-        isLoading = false
-      }
-    },
-    enabled = !isLoading,
-    modifier = modifier
-      .fillMaxWidth()
-      .height(50.dp)
-      .testTag("google_signin_button"),
-    shape = RoundedCornerShape(12.dp)
-  ) {
-    if (isLoading) {
-      CircularProgressIndicator(
-        modifier = Modifier.size(20.dp),
-        color = MaterialTheme.colorScheme.primary,
-        strokeWidth = 2.dp
-      )
-    } else {
-      Icon(
-        imageVector = Icons.Default.AccountCircle,
-        contentDescription = "Ícone Google",
-        tint = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.size(22.dp)
-      )
-      Spacer(modifier = Modifier.width(10.dp))
-      Text(
-        text = "Entrar com Conta Google",
-        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
-      )
-    }
-  }
-}
-
-@Composable
 fun AuthGateScreen(
-  onContinueOffline: () -> Unit,
-  onAuthSuccess: () -> Unit
+  onAuthSuccess: () -> Unit = {}
 ) {
   val context = LocalPlatform.current
   val auth = LocalAuthActions.current
@@ -142,6 +70,8 @@ fun AuthGateScreen(
   var errorMessage by remember { mutableStateOf<String?>(null) }
   var successMessage by remember { mutableStateOf<String?>(null) }
   var showForgotPasswordDialog by remember { mutableStateOf(false) }
+  /** E-mail à espera do código de confirmação (null = diálogo fechado). */
+  var pendingCodeEmail by remember { mutableStateOf<String?>(null) }
 
   Surface(
     modifier = Modifier.fillMaxSize(),
@@ -199,33 +129,6 @@ fun AuthGateScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant
           )
 
-          // Tabs: Iniciar Sessão vs Criar Conta
-          TabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-            contentColor = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.clip(RoundedCornerShape(12.dp))
-          ) {
-            Tab(
-              selected = selectedTab == 0,
-              onClick = {
-                selectedTab = 0
-                errorMessage = null
-                successMessage = null
-              },
-              text = { Text("Iniciar Sessão", fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal) }
-            )
-            Tab(
-              selected = selectedTab == 1,
-              onClick = {
-                selectedTab = 1
-                errorMessage = null
-                successMessage = null
-              },
-              text = { Text("Criar Conta", fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal) }
-            )
-          }
-
           // Error or Success Banner
           if (errorMessage != null) {
             Card(
@@ -253,6 +156,45 @@ fun AuthGateScreen(
                 modifier = Modifier.padding(10.dp)
               )
             }
+          }
+
+          Text(
+            "Entrar ou criar conta com",
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            modifier = Modifier.fillMaxWidth()
+          )
+          SocialSignInButtons(
+            onAuthSuccess = onAuthSuccess,
+            onAuthError = { errorMessage = it }
+          )
+
+          OrDivider("OU COM E-MAIL")
+
+          // Tabs: Iniciar Sessão vs Criar Conta
+          TabRow(
+            selectedTabIndex = selectedTab,
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            contentColor = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clip(RoundedCornerShape(12.dp))
+          ) {
+            Tab(
+              selected = selectedTab == 0,
+              onClick = {
+                selectedTab = 0
+                errorMessage = null
+                successMessage = null
+              },
+              text = { Text("Iniciar Sessão", fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal) }
+            )
+            Tab(
+              selected = selectedTab == 1,
+              onClick = {
+                selectedTab = 1
+                errorMessage = null
+                successMessage = null
+              },
+              text = { Text("Criar Conta", fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal) }
+            )
           }
 
           // Form fields based on tab
@@ -286,7 +228,7 @@ fun AuthGateScreen(
             value = password,
             onValueChange = { password = it },
             label = { Text("Palavra-passe") },
-            placeholder = { Text("Mínimo 6 caracteres") },
+            placeholder = { Text(if (selectedTab == 1) "Mínimo 10 caracteres, letras e números" else "A sua palavra-passe") },
             leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
             trailingIcon = {
               IconButton(onClick = { passwordVisible = !passwordVisible }) {
@@ -358,15 +300,23 @@ fun AuthGateScreen(
               }
               isLoading = true
               coroutineScope.launch {
-                val result = if (selectedTab == 1) auth.signUpEmail(email, password, parentName.trim())
-                else auth.signInEmail(email, password)
+                if (selectedTab == 1) {
+                  auth.signUpEmail(email, password, parentName.trim())
+                    .onSuccess { needsCode -> if (needsCode) pendingCodeEmail = email else onAuthSuccess() }
+                    .onFailure { errorMessage = it.message }
+                } else {
+                  auth.signInEmail(email, password)
+                    .onSuccess { onAuthSuccess() }
+                    .onFailure { e ->
+                      if ((e as? ao.gfree.criancasaude.data.remote.AuthException)?.needsEmailCode == true) {
+                        auth.resendEmailCode(email)
+                        pendingCodeEmail = email
+                      } else {
+                        errorMessage = e.message
+                      }
+                    }
+                }
                 isLoading = false
-                result
-                  .onSuccess {
-                    if (selectedTab == 1) context.toast("Conta criada. Enviámos um e-mail de confirmação.", long = true)
-                    onAuthSuccess()
-                  }
-                  .onFailure { errorMessage = it.message }
               }
             },
             enabled = !isLoading,
@@ -397,47 +347,8 @@ fun AuthGateScreen(
             }
           }
 
-          // Divider with "OU"
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-            Text(
-              text = " OU ",
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-          }
-
-          // Google Sign-In Alternative
-          GoogleSignInButton(
-            onAuthSuccess = onAuthSuccess,
-            onAuthError = { errorMessage = it }
-          )
-          AppleSignInButton(
-            onAuthSuccess = onAuthSuccess,
-            onAuthError = { errorMessage = it }
-          )
-
-          // Offline Access Button
-          TextButton(
-            onClick = onContinueOffline,
-            modifier = Modifier
-              .fillMaxWidth()
-              .testTag("continue_offline_button")
-          ) {
-            Icon(Icons.Default.OfflinePin, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-              text = "Usar só neste dispositivo (sem conta)",
-              style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
-            )
-          }
-
           Text(
-            text = "Autenticação segura via Firebase. Os dados ficam cifrados neste dispositivo e só são sincronizados com a sua conta.",
+            text = "É necessária uma conta para usar a app. Os dados ficam guardados na sua conta (acesso exclusivo seu) e cifrados neste dispositivo.",
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
@@ -447,58 +358,183 @@ fun AuthGateScreen(
     }
   }
 
-  // Forgot Password Dialog
-  if (showForgotPasswordDialog) {
-    var resetEmail by remember { mutableStateOf(email) }
-    var resetLoading by remember { mutableStateOf(false) }
+  pendingCodeEmail?.let { target ->
+    EmailCodeDialog(
+      email = target,
+      onDismiss = { pendingCodeEmail = null },
+      onVerified = {
+        pendingCodeEmail = null
+        onAuthSuccess()
+      },
+    )
+  }
 
-    AlertDialog(
-      onDismissRequest = { showForgotPasswordDialog = false },
-      title = { Text("Recuperar Palavra-passe", fontWeight = FontWeight.Bold) },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+  if (showForgotPasswordDialog) {
+    PasswordResetDialog(
+      initialEmail = email,
+      onDismiss = { showForgotPasswordDialog = false },
+      onDone = {
+        showForgotPasswordDialog = false
+        successMessage = "Palavra-passe alterada. Sessão iniciada."
+        onAuthSuccess()
+      },
+    )
+  }
+}
+
+/** Campo para o código de 6 dígitos enviado por e-mail ou SMS. */
+@Composable
+fun OtpCodeField(code: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+  OutlinedTextField(
+    value = code,
+    onValueChange = { v -> onChange(v.filter { it.isDigit() }.take(6)) },
+    label = { Text("Código de 6 dígitos") },
+    placeholder = { Text("000000") },
+    leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+    singleLine = true,
+    textStyle = MaterialTheme.typography.titleLarge.copy(letterSpacing = 6.sp, textAlign = TextAlign.Center),
+    modifier = modifier.fillMaxWidth().testTag("otp_code_input"),
+  )
+}
+
+/** Confirmação da conta: o utilizador introduz o código recebido por e-mail. */
+@Composable
+fun EmailCodeDialog(email: String, onDismiss: () -> Unit, onVerified: () -> Unit) {
+  val auth = LocalAuthActions.current
+  val scope = rememberCoroutineScope()
+  var code by remember { mutableStateOf("") }
+  var loading by remember { mutableStateOf(false) }
+  var error by remember { mutableStateOf<String?>(null) }
+  var info by remember { mutableStateOf<String?>(null) }
+
+  AlertDialog(
+    onDismissRequest = { if (!loading) onDismiss() },
+    title = { Text("Confirme o seu e-mail", fontWeight = FontWeight.Bold) },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+          "Enviámos um código de 6 dígitos para $email. Introduza-o para ativar a conta. Se não o encontrar, veja a pasta de spam.",
+          style = MaterialTheme.typography.bodySmall,
+        )
+        OtpCodeField(code, { code = it; error = null })
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        info?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+        TextButton(
+          onClick = {
+            scope.launch {
+              auth.resendEmailCode(email)
+                .onSuccess { info = "Novo código enviado." }
+                .onFailure { error = it.message }
+            }
+          },
+          enabled = !loading,
+        ) { Text("Reenviar código") }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = {
+          loading = true
+          scope.launch {
+            auth.verifyEmailCode(email, code)
+              .onSuccess { onVerified() }
+              .onFailure { error = it.message }
+            loading = false
+          }
+        },
+        enabled = !loading && code.length == 6,
+      ) {
+        if (loading) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+        else Text("Confirmar")
+      }
+    },
+    dismissButton = { TextButton(onClick = onDismiss, enabled = !loading) { Text("Cancelar") } },
+  )
+}
+
+/** Recuperação da palavra-passe em dois passos: pedir o código por e-mail e definir a nova palavra-passe. */
+@Composable
+fun PasswordResetDialog(initialEmail: String, onDismiss: () -> Unit, onDone: () -> Unit) {
+  val auth = LocalAuthActions.current
+  val scope = rememberCoroutineScope()
+  var resetEmail by remember { mutableStateOf(initialEmail) }
+  var codeSent by remember { mutableStateOf(false) }
+  var code by remember { mutableStateOf("") }
+  var newPassword by remember { mutableStateOf("") }
+  var loading by remember { mutableStateOf(false) }
+  var error by remember { mutableStateOf<String?>(null) }
+
+  AlertDialog(
+    onDismissRequest = { if (!loading) onDismiss() },
+    title = { Text("Recuperar palavra-passe", fontWeight = FontWeight.Bold) },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (!codeSent) {
           Text(
-            text = "Introduza o e-mail associado à sua conta. Enviaremos um link seguro para redefinir a palavra-passe.",
-            style = MaterialTheme.typography.bodySmall
+            "Introduza o e-mail da sua conta. Se existir, enviaremos um código de 6 dígitos.",
+            style = MaterialTheme.typography.bodySmall,
           )
           OutlinedTextField(
             value = resetEmail,
             onValueChange = { resetEmail = it.trim() },
-            label = { Text("E-mail de recuperação") },
+            label = { Text("E-mail") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
             singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+          )
+        } else {
+          Text(
+            "Se existir uma conta com $resetEmail, recebeu um código. Introduza-o e escolha a nova palavra-passe.",
+            style = MaterialTheme.typography.bodySmall,
+          )
+          OtpCodeField(code, { code = it; error = null })
+          OutlinedTextField(
+            value = newPassword,
+            onValueChange = { newPassword = it },
+            label = { Text("Nova palavra-passe") },
+            placeholder = { Text("Mínimo 10 caracteres, letras e números") },
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
           )
         }
-      },
-      confirmButton = {
-        Button(
-          onClick = {
-            if (resetEmail.isBlank() || !resetEmail.contains("@")) {
-              context.toast("Introduza um e-mail válido")
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = {
+          error = null
+          if (!codeSent) {
+            if (!resetEmail.contains("@") || !resetEmail.contains(".")) {
+              error = "Introduza um e-mail válido."
               return@Button
             }
-            resetLoading = true
-            coroutineScope.launch {
+            loading = true
+            scope.launch {
               auth.resetPassword(resetEmail)
-              resetLoading = false
-              showForgotPasswordDialog = false
-              successMessage = "Se existir uma conta com este e-mail, receberá um link para redefinir a palavra-passe."
+              codeSent = true
+              loading = false
             }
-          },
-          enabled = !resetLoading
-        ) {
-          if (resetLoading) {
-            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White)
           } else {
-            Text("Enviar E-mail")
+            AuthService.validatePassword(newPassword)?.let { error = it; return@Button }
+            loading = true
+            scope.launch {
+              auth.confirmPasswordReset(resetEmail, code, newPassword)
+                .onSuccess { onDone() }
+                .onFailure { error = it.message }
+              loading = false
+            }
           }
-        }
-      },
-      dismissButton = {
-        TextButton(onClick = { showForgotPasswordDialog = false }) {
-          Text("Cancelar")
-        }
+        },
+        enabled = !loading && (!codeSent || code.length == 6),
+      ) {
+        if (loading) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+        else Text(if (codeSent) "Alterar palavra-passe" else "Enviar código")
       }
-    )
-  }
+    },
+    dismissButton = { TextButton(onClick = onDismiss, enabled = !loading) { Text("Cancelar") } },
+  )
 }

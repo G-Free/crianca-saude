@@ -1,83 +1,176 @@
 # Configuração e publicação
 
-## 1. Projeto Firebase
+O backend é um projeto **Supabase** (Postgres + autenticação + Edge Functions):
 
-1. Na consola Firebase, registe as apps:
-   - **Android** com o ID definido em `gradle.properties` (`app.applicationId`, por defeito `ao.gfree.criancasaude`;
-     em debug é acrescentado `.debug` — registe também esse ID ou altere o sufixo).
-     Adicione as impressões SHA-256 das chaves de assinatura (necessárias para Google Sign-In e Play Integrity).
-   - **iOS** com o bundle `ao.gfree.criancasaude` (ver `iosApp/project.yml`).
-2. Descarregue os ficheiros de configuração (não são versionados):
-   - `google-services.json` → `composeApp/google-services.json`
-   - `GoogleService-Info.plist` → `iosApp/iosApp/GoogleService-Info.plist`
-3. Em `iosApp/project.yml`, substitua `GOOGLE_REVERSED_CLIENT_ID` pelo valor `REVERSED_CLIENT_ID` do plist.
-4. **Authentication:** ative E-mail/palavra-passe, Google e Apple. Em *Settings › User actions*, ative a
-   **proteção contra enumeração de e-mails**.
-5. **Firestore:** a app usa a base nomeada definida em `AppConfig.FIRESTORE_DATABASE_ID`
-   (`composeApp/.../app/AppContainer.kt`) e `functions/src/config.ts`. Se usar outra base, altere ambos e
-   `firebase.json`. Ative uma **política TTL** na coleção `rateLimits`, campo `expireAt`.
-6. **Região das Functions:** `europe-west1` em `functions/src/config.ts` e `AppConfig.FUNCTIONS_REGION`.
-   Escolha a região mais próxima da base Firestore e mantenha os dois valores iguais.
+| | |
+|---|---|
+| Projeto | `CriancaSaude` (`lhreqzgcajdetwtxwcza`) |
+| URL | `https://lhreqzgcajdetwtxwcza.supabase.co` |
+| Chave publicável (na app) | `sb_publishable_fUY1eGrdFyrRCtipA_qPpA_cAoi0Gsa` |
 
-## 2. App Check (obrigatório)
+A chave publicável é pública por natureza: só permite o que as políticas RLS e as funções do servidor
+autorizam. **Nunca** coloque a chave `service_role`/secreta na app nem no repositório.
 
-- Android release: **Play Integrity**; debug: fornecedor de depuração (o token aparece no logcat — registe-o
-  em *App Check › Apps › Gerir tokens de depuração*).
-- iOS release: **App Attest**; debug: fornecedor de depuração (token na consola do Xcode).
-- Depois de verificar que as builds de produção obtêm tokens, **ative a imposição (enforce)** para
-  Firestore e para Cloud Functions. Todas as funções já exigem App Check (`enforceAppCheck: true`).
+A base de dados (tabelas, RLS, funções e lista branca de campos) já está aplicada a partir de
+`supabase/migrations/`. Os testes de segurança estão em `supabase/tests/security_test.sql`.
 
-## 3. Implantar regras e funções
+## 1. E-mails com a sua conta Gmail (códigos de 6 dígitos)
 
-```bash
-npm i -g firebase-tools
-firebase login
-firebase use <id-do-projeto>
-cd functions && npm ci && cd ..
-firebase deploy --only firestore:rules,functions
+A confirmação de conta e a recuperação da palavra-passe enviam um **código de 6 dígitos** que o
+utilizador escreve na app. Os e-mails saem da sua conta Gmail por SMTP.
+
+### 1.1 Palavra-passe de aplicação Google
+
+1. Na conta Google que vai enviar os e-mails, ative a **Verificação em dois passos**
+   (myaccount.google.com › Segurança).
+2. Abra myaccount.google.com/apppasswords, crie uma palavra-passe com o nome `CriancaSaude` e copie
+   os 16 caracteres. Esta palavra-passe só serve para enviar e-mail e pode ser revogada a qualquer momento.
+
+> Não envie esta palavra-passe a ninguém (nem por chat): cole-a apenas no painel do Supabase.
+
+### 1.2 SMTP no Supabase
+
+Painel Supabase › **Authentication › Emails › SMTP Settings** › *Enable custom SMTP*:
+
+| Campo | Valor |
+|---|---|
+| Sender email | o seu endereço Gmail (ex.: `criancasaude.app@gmail.com`) |
+| Sender name | `CriançaSaúde` |
+| Host | `smtp.gmail.com` |
+| Port | `587` |
+| Username | o mesmo endereço Gmail |
+| Password | a palavra-passe de aplicação (16 caracteres, sem espaços) |
+| Minimum interval | `30` segundos |
+
+Depois, em **Authentication › Rate Limits**, ajuste *Rate limit for sending emails* (ex.: 100 por hora).
+O Gmail permite cerca de 500 e-mails por dia; para volumes maiores use uma conta Google Workspace ou um
+serviço de e-mail transacional (Resend, Brevo, Amazon SES) com o seu domínio — basta trocar estes campos.
+
+### 1.3 Ativar a confirmação por e-mail
+
+**Authentication › Sign In / Providers › Email**: *Enable Email provider* ligado, *Confirm email* ligado,
+*Secure email change* ligado, *Email OTP Length* = `6`, *Email OTP Expiration* = `3600`.
+Em **Authentication › Policies** (palavras-passe): mínimo 10 caracteres, letras e números.
+
+### 1.4 Modelos de e-mail com o código
+
+**Authentication › Emails › Templates**. Em cada modelo use `{{ .Token }}` (o código) em vez do link.
+
+**Confirm signup** — Assunto: `O seu código CriançaSaúde: {{ .Token }}`
+
+```html
+<h2>Confirme a sua conta CriançaSaúde</h2>
+<p>Introduza este código na app para ativar a sua conta:</p>
+<p style="font-size:32px;font-weight:bold;letter-spacing:8px">{{ .Token }}</p>
+<p>O código é válido durante 1 hora. Se não criou esta conta, ignore este e-mail.</p>
 ```
 
-Parâmetros das funções (pedidos no primeiro deploy ou em `functions/.env.<projeto>`):
+**Reset password** — Assunto: `Recuperar palavra-passe CriançaSaúde: {{ .Token }}`
 
-| Parâmetro | Por defeito | Descrição |
-|---|---|---|
-| `GEMINI_MODEL` | `gemini-2.5-flash` | Modelo Gemini no Vertex AI. Confirme na consola qual está disponível. |
-| `GEMINI_LOCATION` | `europe-west1` | Localização Vertex AI. |
+```html
+<h2>Recuperação da palavra-passe</h2>
+<p>Introduza este código na app para definir uma nova palavra-passe:</p>
+<p style="font-size:32px;font-weight:bold;letter-spacing:8px">{{ .Token }}</p>
+<p>Se não pediu a recuperação, ignore este e-mail. A sua palavra-passe não foi alterada.</p>
+```
 
-Ative a **Vertex AI API** no projeto Google Cloud e conceda à conta de serviço das Functions o papel
-*Vertex AI User*.
+**Magic link** e **Change email address** — mesmo formato, com `{{ .Token }}`.
 
-## 4. Papéis profissionais
+Teste: crie uma conta na app; deve receber o código no Gmail em segundos (veja também o *spam*).
 
-Os papéis (`pediatrician`, `nurse`, `admin`) são *custom claims* atribuídos no servidor — nunca na app.
+## 2. Endereço de regresso à app
 
-1. Atribua o primeiro administrador com o Admin SDK (uma vez, de uma máquina de confiança):
-   ```js
-   // node -e "..." com GOOGLE_APPLICATION_CREDENTIALS definido
-   const { initializeApp } = require("firebase-admin/app");
-   const { getAuth } = require("firebase-admin/auth");
-   initializeApp(); getAuth().setCustomUserClaims("<UID>", { role: "admin" });
-   ```
-2. Depois de verificar a cédula profissional de um pediatra/enfermeiro, um administrador chama a função
-   `setUserRole` com `{ uid, role: "pediatrician" | "nurse", licenceNumber }`. Fica registado em
-   `roleAssignments`. O profissional deve terminar sessão e voltar a entrar (ou a app atualiza o token).
+**Authentication › URL Configuration**:
+- *Site URL*: `ao.gfree.criancasaude://login-callback`
+- *Redirect URLs*: `ao.gfree.criancasaude://login-callback`
 
-## 5. Assinatura e publicação
+## 3. Outros métodos de entrada (opcionais)
+
+Os botões aparecem sempre; um método ainda não configurado mostra "ainda não está ativo".
+
+**Google** (Android e iOS) — Google Cloud Console › APIs e serviços › Credenciais:
+1. Crie um ID de cliente **Aplicação Web**. Copie o ID e o segredo para Supabase ›
+   Authentication › Providers › Google.
+2. Crie um ID de cliente **Android** (pacote `ao.gfree.criancasaude`, SHA-1 do certificado de assinatura;
+   para a build de teste também `ao.gfree.criancasaude.debug`).
+3. Crie um ID de cliente **iOS** (bundle `ao.gfree.criancasaude`).
+4. No Supabase, em *Authorized Client IDs*, junte os IDs Web, Android e iOS (separados por vírgulas) e
+   ative *Skip nonce check* (o SDK Google para iOS não envia nonce).
+5. Na app: `AppConfig.GOOGLE_WEB_CLIENT_ID` (ID Web) em
+   `composeApp/src/commonMain/.../app/AppContainer.kt`; em `iosApp/project.yml`, `GOOGLE_IOS_CLIENT_ID`
+   e `GOOGLE_REVERSED_CLIENT_ID`.
+
+**Apple** — Apple Developer: ative *Sign in with Apple* no App ID; crie um *Services ID* e uma chave.
+Supabase › Providers › Apple: *Client IDs* = `ao.gfree.criancasaude` (iOS nativo) e o Services ID (Android,
+pelo navegador), mais a chave secreta gerada.
+
+**Microsoft (Outlook, Hotmail, Office 365)** — Portal Azure › Registos de aplicações: novo registo
+"Contas em qualquer diretório organizacional e contas Microsoft pessoais"; URI de redirecionamento Web
+`https://lhreqzgcajdetwtxwcza.supabase.co/auth/v1/callback`; crie um segredo. Supabase › Providers ›
+Azure: ID da aplicação, segredo e URL `https://login.microsoftonline.com/common`.
+
+**Telemóvel (SMS)** — Supabase › Providers › Phone: escolha um fornecedor de SMS (Twilio, MessageBird,
+Vonage ou Textlocal) e introduza as credenciais. O envio de SMS tem custo por mensagem; limite as
+tentativas em *Rate Limits*.
+
+## 4. Assistente IA (Gemini)
+
+1. Crie uma chave em aistudio.google.com › *Get API key*.
+2. Supabase › **Edge Functions › Secrets**: `GEMINI_API_KEY` = a chave (opcional: `GEMINI_MODEL`,
+   por defeito `gemini-2.5-flash`).
+
+Sem a chave, o assistente responde "ainda não está configurado"; o resto da app funciona.
+A função `assistant-chat` já está publicada; para a atualizar: `supabase functions deploy assistant-chat`.
+
+## 5. Papéis profissionais
+
+Os papéis (pediatra, enfermeiro, administrador) são atribuídos no servidor; a app não permite escolhê-los.
+O primeiro administrador é definido no **SQL Editor** do Supabase:
+
+```sql
+update auth.users
+set raw_app_meta_data = raw_app_meta_data || '{"role":"admin"}'
+where email = 'o-seu-email@gmail.com';
+```
+
+Para dar a um profissional o papel de pediatra ou enfermeiro (depois de verificar a cédula profissional),
+no SQL Editor:
+
+```sql
+update auth.users
+set raw_app_meta_data = raw_app_meta_data || '{"role":"pediatrician"}'   -- ou "nurse"
+where email = 'medico@exemplo.ao';
+
+insert into public.role_assignments (target, role, licence, assigned_by)
+select id, 'pediatrician', 'OMA-12345', id from auth.users where email = 'medico@exemplo.ao';
+```
+
+(Um administrador com sessão iniciada pode fazer o mesmo pela função `public.set_user_role`.)
+
+O utilizador recebe o papel no próximo início de sessão (ou em Perfil › "Atualizar").
+
+## 6. Base de dados
+
+Alterações ao esquema: crie um ficheiro novo em `supabase/migrations/` e aplique com
+`supabase db push` (ou pelo SQL Editor). Se mudar os modelos em `domain/Models.kt`, execute
+`python3 scripts/gen_schema_sql.py` para atualizar a lista branca de campos (a CI verifica).
+
+## 7. Assinatura e publicação
 
 **Android:** defina `KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` no ambiente de build
 (nunca no repositório) e execute `./gradlew :composeApp:bundleRelease`. A build de release tem R8 ativo.
 
 **iOS:** `cd iosApp && xcodegen generate`, abra o projeto, defina a equipa de assinatura e ative a
-capacidade *Sign in with Apple* e *App Attest* no Apple Developer.
+capacidade *Sign in with Apple*.
 
 **Lojas:**
 - Google Play: formulário *Segurança dos dados* (dados de saúde, e-mail; cifrados em trânsito; o
   utilizador pode pedir eliminação), declaração de app de saúde e conta de teste para revisão.
 - App Store: `PrivacyInfo.xcprivacy` já incluído; preencha as *App Privacy Details* em conformidade.
 
-## 6. Conformidade
+## 8. Conformidade
 
 Dados de saúde de menores são dados sensíveis. Antes do lançamento confirme com um jurista os requisitos
 da Lei n.º 22/11 (Proteção de Dados Pessoais, Angola) junto da APD e, se aplicável, do RGPD — base legal,
-notificação/autorização, transferência internacional (região Firestore/Vertex AI) e prazos de conservação.
-Publique a política de privacidade e indique-a nas lojas.
+notificação/autorização, transferência internacional (região do projeto Supabase e da API Gemini) e prazos
+de conservação. Publique a política de privacidade e indique-a nas lojas.

@@ -181,7 +181,7 @@ class IosPlatformActions : PlatformActions {
   override fun hapticNotification() = playSystemFeedback(FeedbackKind.NOTIFICATION)
 }
 
-class IosPlatformDeps(override val firebaseAvailable: Boolean) : PlatformDeps {
+class IosPlatformDeps : PlatformDeps {
   override val crypto: CryptoBox = IosCryptoBox()
   override val keyValueStore: KeyValueStore = IosKeyValueStore()
   override val files: PrivateFiles = IosPrivateFiles()

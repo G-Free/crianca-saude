@@ -11,10 +11,6 @@ import androidx.work.WorkerParameters
 import ao.gfree.criancasaude.app.AppContainer
 import ao.gfree.criancasaude.platform.AndroidPlatformActions
 import ao.gfree.criancasaude.platform.AndroidPlatformDeps
-import ao.gfree.criancasaude.platform.AppLog
-import ao.gfree.criancasaude.platform.appCheckProviderFactory
-import com.google.firebase.FirebaseApp
-import com.google.firebase.appcheck.FirebaseAppCheck
 import java.util.concurrent.TimeUnit
 
 class CriancaSaudeApplication : Application() {
@@ -23,18 +19,9 @@ class CriancaSaudeApplication : Application() {
 
   override fun onCreate() {
     super.onCreate()
-    val firebaseReady = runCatching {
-      (FirebaseApp.getApps(this).firstOrNull() ?: FirebaseApp.initializeApp(this)) != null
-    }.getOrDefault(false)
-    if (firebaseReady) {
-      runCatching { FirebaseAppCheck.getInstance().installAppCheckProviderFactory(appCheckProviderFactory()) }
-        .onFailure { AppLog.e("App", "App Check não inicializado", it) }
-    } else {
-      AppLog.w("App", "google-services.json ausente: modo apenas local")
-    }
-    container = AppContainer.get { AndroidPlatformDeps(this, firebaseReady) }
+    container = AppContainer.get { AndroidPlatformDeps(this) }
     AndroidPlatformActions.cleanupSharedFiles(this)
-    if (firebaseReady) scheduleSync()
+    scheduleSync()
   }
 
   private fun scheduleSync() {

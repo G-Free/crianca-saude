@@ -25,15 +25,14 @@ import ao.gfree.criancasaude.platform.IosPlatformActions
 import ao.gfree.criancasaude.platform.IosPlatformDeps
 import ao.gfree.criancasaude.platform.IosToasts
 import kotlinx.coroutines.delay
+import io.github.jan.supabase.auth.handleDeeplinks
+import platform.Foundation.NSURL
 import platform.UIKit.UIViewController
 
-/**
- * Ponto de entrada chamado pelo Swift (ContentView).
- * [firebaseConfigured] é false quando GoogleService-Info.plist não existe (modo apenas local).
- */
-fun MainViewController(bridge: IosNativeBridge, firebaseConfigured: Boolean): UIViewController {
+/** Ponto de entrada chamado pelo Swift (ContentView). */
+fun MainViewController(bridge: IosNativeBridge): UIViewController {
   IosBridge.native = bridge
-  val container = AppContainer.get { IosPlatformDeps(firebaseConfigured) }
+  val container = AppContainer.get { IosPlatformDeps() }
   return ComposeUIViewController {
     val actions = remember { IosPlatformActions() }
     Box(Modifier.fillMaxSize()) {
@@ -46,6 +45,12 @@ fun MainViewController(bridge: IosNativeBridge, firebaseConfigured: Boolean): UI
 /** Chamado pelo AppDelegate quando a app volta ao primeiro plano (sincronização). */
 fun onAppForeground() {
   runCatching { AppContainerHolder.requestSync() }
+}
+
+/** Regresso do início de sessão Microsoft/Apple pelo navegador (ao.gfree.criancasaude://login-callback). */
+fun handleDeepLink(url: String) {
+  val nsUrl = NSURL.URLWithString(url) ?: return
+  runCatching { AppContainer.get { error("não inicializado") }.supabase.handleDeeplinks(nsUrl) }
 }
 
 private object AppContainerHolder {

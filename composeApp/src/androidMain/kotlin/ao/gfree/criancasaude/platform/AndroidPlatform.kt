@@ -16,6 +16,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.fragment.app.FragmentActivity
+import ao.gfree.criancasaude.app.AppConfig
 import ao.gfree.criancasaude.app.PlatformDeps
 import ao.gfree.criancasaude.core.urlEncode
 import ao.gfree.criancasaude.data.local.AppDatabase
@@ -98,18 +99,14 @@ class AndroidPlatformActions(private val activity: Activity) : PlatformActions {
   }
 }
 
-/** Google Sign-In via Credential Manager. O client ID vem do google-services.json. */
+/** Google Sign-In via Credential Manager. O ID de cliente Web está em AppConfig.GOOGLE_WEB_CLIENT_ID. */
 class AndroidIdentityProvider(private val appContext: Context) : IdentityProvider {
   override val supportsApple: Boolean = false
 
-  private fun webClientId(): String? {
-    val id = appContext.resources.getIdentifier("default_web_client_id", "string", appContext.packageName)
-    return if (id != 0) appContext.getString(id) else null
-  }
-
   override suspend fun googleIdToken(): Result<String> {
     val activity = CurrentActivity.get() ?: return Result.failure(IllegalStateException("Indisponível"))
-    val clientId = webClientId() ?: return Result.failure(IllegalStateException("Início de sessão Google não configurado."))
+    val clientId = AppConfig.GOOGLE_WEB_CLIENT_ID.takeIf { it.isNotBlank() }
+      ?: return Result.failure(IllegalStateException("O início de sessão com a Google ainda não está configurado."))
     return try {
       val option = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
       val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
@@ -128,6 +125,7 @@ class AndroidIdentityProvider(private val appContext: Context) : IdentityProvide
     }
   }
 
+  /** Em Android, a Apple usa o fluxo pelo navegador (ver AuthService.signInWithOAuth). */
   override suspend fun appleIdToken(): Result<Pair<String, String>> =
     Result.failure(UnsupportedOperationException("Disponível apenas em iOS."))
 
@@ -136,7 +134,7 @@ class AndroidIdentityProvider(private val appContext: Context) : IdentityProvide
   }
 }
 
-class AndroidPlatformDeps(private val context: Context, override val firebaseAvailable: Boolean) : PlatformDeps {
+class AndroidPlatformDeps(private val context: Context) : PlatformDeps {
   override val crypto: CryptoBox = AndroidCryptoBox()
   override val keyValueStore: KeyValueStore = AndroidKeyValueStore(context)
   override val files: PrivateFiles = AndroidPrivateFiles(context)

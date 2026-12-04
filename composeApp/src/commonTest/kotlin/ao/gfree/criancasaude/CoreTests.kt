@@ -193,3 +193,21 @@ class DomainTests {
     assertFalse(body.contains("MINIST"))
   }
 }
+
+class AuthTests {
+  @Test fun phoneNormalization() {
+    assertEquals("+244923456789", AuthService.normalizePhone("923 456 789"))
+    assertEquals("+244923456789", AuthService.normalizePhone("+244 923-456-789"))
+    assertEquals("+351912345678", AuthService.normalizePhone("00351 912 345 678"))
+    assertNull(AuthService.normalizePhone("123"))
+    assertNull(AuthService.normalizePhone("+0123456789"))
+  }
+
+  @Test fun verifiedProvidersCanSync() {
+    val base = ao.gfree.criancasaude.data.remote.AppUser("u", null, "+244923456789", null, false, listOf("phone"), UserRole.PARENT)
+    assertTrue(base.canSync)
+    assertEquals("+244923456789", base.label)
+    assertFalse(base.copy(providers = listOf("password")).canSync)
+    assertTrue(base.copy(providers = listOf("azure")).canSync)
+  }
+}

@@ -6,7 +6,6 @@ import AuthenticationServices
 import PhotosUI
 import UniformTypeIdentifiers
 import CoreLocation
-import FirebaseCore
 import GoogleSignIn
 import ComposeApp
 
@@ -30,7 +29,9 @@ final class NativeBridge: NSObject, IosNativeBridge {
 
   func googleSignIn(completion: @escaping (String?, String?) -> Void) {
     DispatchQueue.main.async {
-      guard let clientID = FirebaseApp.app()?.options.clientID else {
+      // ID de cliente iOS da Google Cloud, definido em Info.plist (GIDClientID) via project.yml.
+      guard let clientID = Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String,
+            !clientID.isEmpty, !clientID.contains("CONFIGURAR") else {
         completion(nil, "Início de sessão Google não configurado.")
         return
       }

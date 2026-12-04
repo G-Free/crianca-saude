@@ -1,4 +1,4 @@
-# kotlinx.serialization (modelos de domínio, DTOs Firestore e pedidos às Cloud Functions)
+# kotlinx.serialization (modelos de domínio e linhas da base de dados)
 -keepattributes *Annotation*, InnerClasses, Signature, Exceptions
 -dontnote kotlinx.serialization.**
 -keepclassmembers class kotlinx.serialization.json.** { *** Companion; }
@@ -7,9 +7,10 @@
 -keepclassmembers class ao.gfree.criancasaude.** { *** Companion; }
 -keepclasseswithmembers class ao.gfree.criancasaude.** { kotlinx.serialization.KSerializer serializer(...); }
 
-# GitLive Firebase SDK usa os SDKs Android oficiais.
--keep class dev.gitlive.firebase.** { *; }
--dontwarn dev.gitlive.firebase.**
+# Supabase (supabase-kt + Ktor)
+-keep class io.github.jan.supabase.** { *; }
+-dontwarn io.github.jan.supabase.**
+-dontwarn org.slf4j.**
 
 # Room
 -keep class * extends androidx.room.RoomDatabase { <init>(); }

@@ -10,12 +10,6 @@ plugins {
   alias(libs.plugins.room)
 }
 
-// O plugin google-services só é aplicado quando o ficheiro de configuração existe,
-// para que o CI e quem clona o repositório consigam compilar sem segredos.
-if (file("google-services.json").exists()) {
-  apply(plugin = libs.plugins.google.services.get().pluginId)
-}
-
 val appId: String = providers.gradleProperty("app.applicationId").getOrElse("ao.gfree.criancasaude")
 
 kotlin {
@@ -56,9 +50,13 @@ kotlin {
       implementation(libs.kotlinx.datetime)
       implementation(libs.room.runtime)
       implementation(libs.sqlite.bundled)
-      implementation(libs.gitlive.auth)
-      implementation(libs.gitlive.firestore)
-      implementation(libs.gitlive.functions)
+      implementation(project.dependencies.platform(libs.supabase.bom))
+      implementation(libs.supabase.auth)
+      implementation(libs.supabase.postgrest)
+      implementation(libs.supabase.functions)
+    }
+    iosMain.dependencies {
+      implementation(libs.ktor.client.darwin)
     }
     commonTest.dependencies {
       implementation(kotlin("test"))
@@ -74,8 +72,7 @@ kotlin {
       implementation(libs.androidx.credentials.play.services)
       implementation(libs.googleid)
       implementation(libs.kotlinx.coroutines.android)
-      implementation(project.dependencies.platform(libs.firebase.bom))
-      implementation(libs.firebase.appcheck.playintegrity)
+      implementation(libs.ktor.client.okhttp)
     }
   }
 }
@@ -137,9 +134,6 @@ android {
 }
 
 dependencies {
-  // O fornecedor de depuração do App Check nunca entra na build de release.
-  debugImplementation(platform(libs.firebase.bom))
-  debugImplementation(libs.firebase.appcheck.debug)
   add("kspAndroid", libs.room.compiler)
   add("kspIosArm64", libs.room.compiler)
   add("kspIosSimulatorArm64", libs.room.compiler)

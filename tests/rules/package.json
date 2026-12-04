@@ -1,0 +1,13 @@
+{
+  "name": "crianca-saude-rules-tests",
+  "private": true,
+  "scripts": {
+    "pretest": "node -e \"require('fs').copyFileSync('../../firestore.rules','firestore.rules')\"",
+    "test": "firebase emulators:exec --only firestore --project demo-crianca-saude \"node --test\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1",
+    "firebase": "^11.0.0",
+    "firebase-tools": "^14.0.0"
+  }
+}

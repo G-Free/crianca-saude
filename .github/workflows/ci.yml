@@ -1,0 +1,127 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+  checks: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GRADLE_OPTS: -Dorg.gradle.daemon=false
+
+jobs:
+  android:
+    name: Android (build + testes)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build debug + release (R8) + testes unitários
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          ./gradlew --no-configuration-cache :composeApp:assembleDebug :composeApp:assembleRelease :composeApp:testDebugUnitTest :composeApp:lintDebug 2>&1 | tee build.log
+      - name: Preparar APK para instalação
+        run: cp composeApp/build/outputs/apk/debug/composeApp-debug.apk CriancaSaude-debug.apk
+      - name: Publicar APK (Artifacts do workflow)
+        uses: actions/upload-artifact@v4
+        with:
+          name: CriancaSaude-debug-apk
+          path: CriancaSaude-debug.apk
+          retention-days: 14
+      - name: Publicar erros de compilação
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/report-build-log.sh "android-log" build.log
+      - name: Relatório de lint
+        if: always()
+        run: ls composeApp/build/reports/lint-results-debug.* 2>/dev/null || true
+
+  ios:
+    name: iOS (Kotlin/Native + app Xcode)
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compilar framework iOS e testes (os testes comuns executam na JVM)
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          ./gradlew --no-configuration-cache :composeApp:linkDebugFrameworkIosSimulatorArm64 :composeApp:compileTestKotlinIosSimulatorArm64 2>&1 | tee build.log
+      - name: Gerar projeto Xcode (XcodeGen) e compilar a app
+        run: |
+          set -o pipefail
+          brew install xcodegen
+          cd iosApp
+          xcodegen generate
+          xcodebuild -project iosApp.xcodeproj -scheme iosApp -sdk iphonesimulator \
+            -configuration Debug ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build 2>&1 | tee ../xcode.log | tail -50
+      - name: Publicar erros de compilação
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat build.log xcode.log 2>/dev/null > all.log || true
+          scripts/ci/report-build-log.sh "ios-log" all.log
+
+  functions:
+    name: Cloud Functions (TypeScript + testes)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: functions
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test
+
+  firestore-rules:
+    name: Regras Firestore (emulador)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Instalar dependências de teste
+        working-directory: tests/rules
+        run: npm ci
+      - name: Testar regras no emulador
+        working-directory: tests/rules
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee ../../rules.log
+      - name: Publicar falhas
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/report-build-log.sh "rules-log" rules.log

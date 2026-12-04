@@ -1,19 +1,28 @@
 *.iml
-.gradle
-.kotlin
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
 .DS_Store
-/build
-/captures
+captures/
 .externalNativeBuild
 .cxx
-local.properties
 .env
-debug.keystore
+*.keystore
+*.jks
 *-debug.log
+# Configuração Firebase por ambiente (não versionar)
+composeApp/google-services.json
+iosApp/iosApp/GoogleService-Info.plist
+# iOS
+iosApp/*.xcodeproj
+xcuserdata/
+DerivedData/
+*.xcworkspace/xcuserdata/
+# Node / Functions
+node_modules/
+functions/lib/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log

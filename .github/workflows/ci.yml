@@ -58,8 +58,6 @@ jobs:
           set -o pipefail
           chmod +x gradlew
           ./gradlew --no-configuration-cache :composeApp:linkDebugFrameworkIosSimulatorArm64 :composeApp:iosSimulatorArm64Test 2>&1 | tee build.log
-        run: |
-          set -o pipefail
       - name: Publicar erros de compilação
         if: failure()
         env:
